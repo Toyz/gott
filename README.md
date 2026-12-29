@@ -1,0 +1,57 @@
+# gott
+
+At the end of a dungeon in .hack//Infection, Mutation, Outbreak and Quarantine stands a Gott statue with a
+treasure in it. Which treasure is no secret of chance: the three keywords of the area decide it, down to five
+items. This page works that out, both ways:
+
+- **What is in the statue?** The three keywords are reels. Turn one, and the list the statue draws from rolls to
+  the five items it can give, with the sum that leads there below the words that make it.
+- **Where is it?** Turn to an item, and every area that can give it is there, the likeliest first. Words you do
+  not have can be crossed out.
+
+The page takes the colour of the area's element.
+
+Everything is computed in the browser. There is no server.
+
+## How the games do it
+
+1. The three words are a number, and that number is the seed of the area. The same words are always the same
+   area.
+2. The seed gives the area its level (1 to 5), its treasure offset (-9 to +10), its dungeon's size, its field
+   and its weather. A word that sets one of these overrules the seed. Where two do, the one of higher
+   priority counts.
+3. Field and weather make the element. Each server has a list of 130 items for each element, from weak to
+   strong.
+4. The statue draws one of five neighbours in that list, all as likely, from this place on:
+
+   `25 x (area level - 1) + 10 + treasure offset + floors of the dungeon`
+
+   Past the end of the list every draw is the last item.
+5. Two smaller items come with it, drawn from the same place in a list the server has for all elements.
+
+An area of the story may have a place, a field or even the item set by hand. With `Chronicling` as the first
+word a Zeit statue stands there instead.
+
+## The data
+
+[`data/`](data) has the tables as JSON, a file a volume, for anyone's use; [its page](data/README.md) says what
+is what. They were read from the American discs with
+[piney apples](https://github.com/Toyz/piney_apples), an engine rebuild of the four games, which also gave the
+answers in `check/` that the tests hold this solver against.
+
+## Working on it
+
+```
+npm install
+npm run dev      # the page
+npm test         # the solver against the engine's answers
+npm run build    # dist/, for any static host
+```
+
+`src/solver` has no page in it and no dependency: it can be taken as it is. The page is
+[Loom](https://github.com/Toyz/loom).
+
+## Licence
+
+The code is [MIT](LICENSE). The typeface is Faculty Glyphic, under the SIL Open Font License. The names in `data/` are the games', which belong to their owners. This is a fan's
+work, not affiliated with Bandai Namco or CyberConnect2.

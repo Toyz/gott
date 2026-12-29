@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { terms } from "../src/ui/effects";
+import { type Address, Atlas, type Tables, Volume, type Word } from "../src/solver";
+
+const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+
+/** `check/VOLUME.json`: what piney apples' own area maker, held against the game's code, makes of an address. */
+type Row = [
+  server: number,
+  words: Address,
+  story: number,
+  attributes: number[],
+  element: number,
+  floors: number,
+  foeLevel: number,
+  first: number[],
+  extras: number[],
+];
+
+const volumes = ["infection", "mutation", "outbreak", "quarantine"];
+const load = (v: string) => new Volume(read<Tables>(`data/${v}.json`));
+
+describe.each(volumes)("%s", (name) => {
+  const volume = load(name);
+  const rows = read<Row[]>(`check/${name}.json`);
+
+  it("makes every area as the engine does", () => {
+    expect(rows.length).toBeGreaterThan(2000);
+    for (const [server, words, story, attributes, element, floors, foeLevel, first, extras] of rows) {
+      const area = volume.area(server, words)!;
+      const got = [
+        area.story?.area ?? 0,
+        [
+          area.fieldType,
+          area.dungeonSize,
+          area.weather,
+          area.ground,
+          area.objects,
+          area.areaLevel,
+          area.enemyOffset,
+          area.treasureOffset,
+          area.portalOffset,
+        ],
+        area.element,
+        area.floors,
+        area.foeLevel,
+      ];
+      expect(got, `${server} ${words}`).toEqual([story, attributes, element, floors, foeLevel]);
+      const treasure = volume.treasure(area);
+      const set = area.story?.statues.some((s) => s.item !== null);
+      if (!set) expect(treasure.first, `${server} ${words}`).toEqual(first);
+      expect(treasure.extras, `${server} ${words}`).toEqual(extras);
+    }
+  });
+
+  it("shows a sum that comes to the place", () => {
+    for (const [server, words] of rows) {
+      const area = volume.area(server, words)!;
+      const sum = terms(volume, area).reduce((all, t) => all + Number(t.sum.replace("−", "-")), 0);
+      expect(sum, `${server} ${words}`).toBe(area.place);
+    }
+  });
+
+  it("finds what the area maker makes, and nothing else", () => {
+    const atlas = new Atlas(volume);
+    const { statue, servers } = volume.tables;
+    for (const { id: server } of servers) {
+      const item = statue.first[server][3][97];
+      const found = atlas.find({ server, items: new Set([item]) });
+      expect(found.length).toBeGreaterThan(0);
+      const chance = new Map(found.map((f) => [f.words.join(), f]));
+      expect(chance.size).toBe(found.length);
+      const some = rows.filter(([s]) => s === server).map(([, words]) => words);
+      for (const words of [...some, ...found.slice(0, 500).map((f) => f.words)]) {
+        const area = volume.area(server, words)!;
+        const { first, extras } = volume.treasure(area);
+        const hit = area.statue === "gott" && [...first, ...extras].includes(item);
+        const f = chance.get(words.join());
+        expect(!!f, `${server} ${words}`).toBe(hit);
+        if (f) expect([f.floors, f.foeLevel], `${words}`).toEqual([area.floors, area.foeLevelBelow]);
+      }
+    }
+  });
+});
+
+describe("a search", () => {
+  const volume = load("quarantine");
+  const atlas = new Atlas(volume);
+  const word = (text: string): Word => volume.tables.words.find((w) => w.text === text)!;
+  const code = (name: string) =>
+    Number(Object.entries(volume.tables.items).find(([, i]) => i.name === name)![0]);
+  const omega = 4;
+  const address: Address = [word("Graceful").id, word("Haunted").id, word("Aqua Field").id];
+
+  it("knows Graceful Haunted Aqua Field", () => {
+    const area = volume.area(omega, address)!;
+    expect([area.areaLevel, area.treasureOffset, area.floors, area.place]).toEqual([4, -6, 5, 84]);
+    expect(volume.tables.elements[area.element]).toBe("Wood");
+    const names = volume.treasure(area).first.map((i) => volume.tables.items[i].name);
+    expect(names).toEqual(["Magus Solleret", "Alien Leg Mail", "Tiger King", "Caduceus Rod", "Golden Crown"]);
+    const found = atlas.find({ server: omega, items: new Set([code("Caduceus Rod")]) });
+    expect(found.find((f) => f.words.join() === address.join())?.first).toBe(1);
+  });
+
+  it("does without the words one has not got", () => {
+    const items = new Set([code("Caduceus Rod")]);
+    const without = new Set([word("Haunted").id]);
+    const found = atlas.find({ server: omega, items, without });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.some((f) => f.words.includes(word("Haunted").id))).toBe(false);
+  });
+
+  it("keeps to the floors and the foes asked for", () => {
+    const items = new Set([code("Caduceus Rod")]);
+    const all = atlas.find({ server: omega, items });
+    const few = atlas.find({ server: omega, items, maxFloors: 2, maxFoeLevel: 80 });
+    expect(few.length).toBeLessThan(all.length);
+    expect(few.every((f) => f.floors <= 2 && f.foeLevel <= 80)).toBe(true);
+  });
+});
