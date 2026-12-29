@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { terms } from "../src/ui/effects";
+import { draws, sum } from "../src/ui/effects";
 import { type Address, Atlas, type Tables, Volume, type Word } from "../src/solver";
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
@@ -57,8 +57,20 @@ describe.each(volumes)("%s", (name) => {
   it("shows a sum that comes to the place", () => {
     for (const [server, words] of rows) {
       const area = volume.area(server, words)!;
-      const sum = terms(volume, area).reduce((all, t) => all + Number(t.sum.replace("−", "-")), 0);
-      expect(sum, `${server} ${words}`).toBe(area.place);
+      const all = sum(volume, area).reduce((n, t) => (t.sign === "−" ? n - t.number : n + t.number), 0);
+      expect(all, `${server} ${words}`).toBe(area.place);
+    }
+  });
+
+  it("says of the five draws what they are", () => {
+    for (const [server, words, , , , , , first] of rows) {
+      const area = volume.area(server, words)!;
+      const last = Array.from({ length: 5 }, (_, i) => Math.min(area.place + i, 129)).filter((n) => n === 129).length;
+      const says = draws(area);
+      if (last === 5) expect(says).toContain("always the last");
+      else if (last > 1) expect(says).toBe(`One of ${area.place} to 129, and ${last} in 5 the last`);
+      else expect(says).toBe(`One of ${area.place} to ${area.place + 4}, each as likely`);
+      expect(first.length).toBe(5);
     }
   });
 

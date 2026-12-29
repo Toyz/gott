@@ -9,6 +9,7 @@ export const VOLUMES = [
   { id: "quarantine", name: "Quarantine" },
 ] as const;
 export const NEWEST = "quarantine";
+export const called = (id: string): string => VOLUMES.find((v) => v.id === id)?.name ?? id;
 
 const files = import.meta.glob<Tables>("../data/*.json", { import: "default" });
 const volumes = new Map<string, Promise<Volume>>();

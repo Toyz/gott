@@ -4,10 +4,13 @@ At the end of a dungeon in .hack//Infection, Mutation, Outbreak and Quarantine s
 treasure in it. Which treasure is no secret of chance: the three keywords of the area decide it, down to five
 items. This page works that out, both ways:
 
-- **What is in the statue?** The three keywords are reels. Turn one, and the list the statue draws from rolls to
-  the five items it can give, with the sum that leads there below the words that make it.
-- **Where is it?** Turn to an item, and every area that can give it is there, the likeliest first. Words you do
-  not have can be crossed out.
+- **What is in the statue?** The three keywords are reels. Turn one, or type a keyword or a whole address
+  (`Λ Bursting Passed Over Aqua Field`), and the list the statue draws from rolls to the five items it can give.
+  Below is the sum that leads there, each number with the keyword it is from, and what the area is like: its
+  field, sky and element, its portals, its floors and rooms, and the level of its foes.
+- **Where is it?** Choose an item by its name or its kind, and the three keywords to enter for it are there, with
+  every other area that can give it, the likeliest first. Those can be narrowed to a keyword, to fewer floors or
+  to weaker foes, and keywords you do not have can be left out.
 
 The page takes the colour of the area's element.
 
@@ -28,6 +31,9 @@ Everything is computed in the browser. There is no server.
 
    Past the end of the list every draw is the last item.
 5. Two smaller items come with it, drawn from the same place in a list the server has for all elements.
+
+A floor of the dungeon has at least the rooms its size gives, and up to four more by chance. Of the field's sixteen
+places 4, 8 or 12 have a portal.
 
 An area of the story may have a place, a field or even the item set by hand. With `Chronicling` as the first
 word a Zeit statue stands there instead.

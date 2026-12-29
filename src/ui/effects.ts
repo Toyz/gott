@@ -1,11 +1,11 @@
-import type { Address, Area, Attributes, Volume, Word } from "../solver";
+import { type Address, type Area, type Attributes, LAST_PLACE, type Volume, type Word } from "../solver";
 
 export const FIELDS = [
   "Lava field",
   "Scorched battlefield",
   "Cactus land",
   "Desert",
-  "Forest lake",
+  "A lake in the place of a field",
   "Snowfield",
   "Ice field",
   "Ruined fortress",
@@ -14,15 +14,54 @@ export const FIELDS = [
   "Green meadow",
 ];
 
-export const signed = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
 export const floors = (n: number): string => (n === 1 ? "1 floor" : `${n} floors`);
 
-/** One number of the sum that ends at the statue's place in the list. */
+/** The skies by the number an area has for its weather: where it snows, and everywhere else. */
+const SNOWY = ["light snow by day", "light snow in the evening", "light snow at night", "light snow by day", "heavy snow by day", "heavy snow at night"];
+const SKIES = ["a clear day", "a clear evening", "a clear night", "a cloudy day", "rain by day", "rain at night", "a storm by day", "a storm at night"];
+/** The kind of field that is none: the gate leads to a lake, and the dungeon is under it. */
+const LAKE = 4;
+
+/** The fewest and the most rooms on a floor; none where the story has laid the floors out. */
+export function rooms(volume: Volume, area: Area): [least: number, most: number] | null {
+  if (area.story) return null;
+  const [, least] = volume.tables.dungeonSizes[area.dungeonSize];
+  // Up to four more by chance, but what would be fifteen is twelve.
+  return [least, Math.min(least + 4, 14)];
+}
+
+/** What an area is like: its field, and its dungeon where that is known. */
+export function facts(volume: Volume, area: Area): { field: string; dungeon: string | null } {
+  const { story, fieldType, weather } = area;
+  const dungeon = (rooms: string) => `${floors(area.floors)}, ${rooms}foes up to level ${area.foeLevelBelow}.`;
+  // Some of the story's fields are maps of their own, and the tables do not say which.
+  if (story) return { field: `Set by the story, foes up to level ${area.foeLevel}.`, dungeon: story.floors ? dungeon("") : null };
+  const sky = (fieldType === 5 || fieldType === 6 ? SNOWY : SKIES)[weather];
+  // Of a field's sixteen places so many have a portal; at the others the foes stand in the open.
+  const portals = fieldType === LAKE ? "Foes" : `${[4, 8, 12][area.portalOffset]} portals, foes`;
+  const [least, most] = rooms(volume, area)!;
+  return {
+    field: `${FIELDS[fieldType]}, ${sky}, which makes its element ${volume.tables.elements[area.element]}. ${portals} up to level ${area.foeLevel}.`,
+    dungeon: dungeon(`${least} to ${most} rooms on ${area.floors === 1 ? "it" : "each"}, `),
+  };
+}
+
+/** Where its statue is. */
+export function statue(area: Area): string {
+  if (area.statue === "none") return "None";
+  const on = area.story?.statues.length ? area.story.statues.map((s) => s.floor) : [area.floors];
+  const where = `on floor ${[...new Set(on)].join(" and ")}`;
+  return area.statue === "zeit" ? `A Zeit statue ${where}` : `${where[0].toUpperCase()}${where.slice(1)}`;
+}
+
+/** One number of the sum that comes to the statue's place in the list. */
 export interface Term {
-  sum: string;
+  /** Whether it is added or taken away; nothing before the first. */
+  sign: "" | "+" | "−";
+  number: number;
   why: string;
-  /** The slot of the word it is from; -1 where it is the three together. */
-  slot: number;
+  /** The keyword it is from. */
+  from: string;
 }
 
 /** The word each attribute is taken from; none where the seed gives it. */
@@ -32,20 +71,26 @@ export function setBy(volume: Volume, address: Address, key: keyof Attributes): 
   return words.reduce<Word | null>((best, w) => (!best || w.priority >= best.priority ? w : best), null);
 }
 
-/** The sum of an area, each number with the word that brings it. */
-export function terms(volume: Volume, area: Area): Term[] {
-  const slot = (key: keyof Attributes) => area.words.indexOf(setBy(volume, area.words, key)?.id ?? -1);
-  if (area.story) {
-    const from = area.place - area.floors;
-    return [
-      { sum: String(from), why: "set by the story", slot: -1 },
-      { sum: signed(area.floors), why: floors(area.floors), slot: -1 },
-    ];
-  }
-  const together = (says: string, slot: number) => ({ why: slot < 0 ? `${says}, from the three together` : says, slot });
+/** The sum of an area, as the game adds it up. */
+export function sum(volume: Volume, area: Area): Term[] {
+  const term = (n: number, why: string, from = ""): Term => ({ sign: n < 0 ? "−" : "+", number: Math.abs(n), why, from });
+  const by = (key: keyof Attributes) => setBy(volume, area.words, key)?.text ?? "all three together";
+  const perFloor = (from: string) => term(area.floors, "1 for each floor", from);
+  if (area.story) return [{ ...term(area.place - area.floors, "set by the story"), sign: "" }, perFloor("")];
+  const levels = area.areaLevel - 1;
   return [
-    { sum: String(25 * (area.areaLevel - 1) + 10), ...together(`area level ${area.areaLevel}`, slot("areaLevel")) },
-    { sum: signed(area.treasureOffset), ...together("treasure", slot("treasureOffset")) },
-    { sum: signed(area.floors), ...together(floors(area.floors), slot("dungeonSize")) },
+    { ...term(10, "to begin with"), sign: "" },
+    term(25 * levels, `${levels} × 25, area level ${area.areaLevel}`, by("areaLevel")),
+    term(area.treasureOffset, "for its treasure", by("treasureOffset")),
+    perFloor(by("dungeonSize")),
   ];
+}
+
+/** What the place the sum comes to means: the five the statue draws one of, which all but the list's end cuts short. */
+export function draws(area: Area): string {
+  const { place } = area;
+  if (place >= LAST_PLACE) return `The list ends at ${LAST_PLACE}, so it is always the last`;
+  const last = place + 4 - LAST_PLACE + 1;
+  if (last > 1) return `One of ${place} to ${LAST_PLACE}, and ${last} in 5 the last`;
+  return `One of ${place} to ${place + 4}, each as likely`;
 }

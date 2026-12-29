@@ -1,11 +1,12 @@
 import { LoomElement, app, component, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
-import { type Address, type Area, LAST_PLACE, type Volume, type Word } from "../solver";
-import { NEWEST, loadVolume } from "../state";
+import { type Address, type Area, type Heard, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
+import { NEWEST, called, loadVolume } from "../state";
 import { flood } from "../tokens";
-import { FIELDS, type Term, floors, terms } from "./effects";
+import { draws, facts, statue, sum } from "./effects";
+import "./field";
 import "./header";
-import { type Rows, lines } from "./reel";
+import { type GottReel, type Rows, lines } from "./reel";
 import { base, board, kindOf, links, to } from "./shared";
 
 /** What the page opens on: the area the .hack players asked about. */
@@ -15,6 +16,8 @@ const parse = (text: string): Address | null => {
   const ids = text.split(".").map(Number);
   return ids.length === 3 && ids.every(Number.isInteger) ? (ids as Address) : null;
 };
+
+const SLOTS = ["First keyword", "Second keyword", "Third keyword"];
 
 /** Three reels of words, and the treasure that turns with them. */
 @route("/")
@@ -27,6 +30,8 @@ export class GottGate extends LoomElement {
   @reactive accessor volume: Volume | null = null;
   /** The words under the marks while the reels turn. */
   @reactive accessor live: Address | null = null;
+  /** What is typed on the line. */
+  @reactive accessor typed = "";
 
   @mount
   begin() {
@@ -70,6 +75,71 @@ export class GottGate extends LoomElement {
     if (kept[slot] !== word) this.w = kept.map((id, i) => (i === slot ? word : id)).join(".");
   }
 
+  hits(volume: Volume): Heard {
+    const slots = [0, 1, 2].map((slot) => this.words(volume, slot));
+    return hear(volume, slots, plain(this.typed));
+  }
+
+  /** Rolls to a word that was found, or to all that what is typed means. */
+  take(volume: Volume, word?: Word) {
+    const { server, meant } = this.hits(volume);
+    const taken = meant.map((w, slot) => (word?.slot === "ABC"[slot] ? word : w));
+    if (!taken.some(Boolean)) return;
+    this.w = this.address(volume).map((id, slot) => taken[slot]?.id ?? id).join(".");
+    if (server !== null) this.s = String(server);
+    this.typed = "";
+  }
+
+  /** The three reels, or what was found in the place of each. */
+  slots(volume: Volume, kept: Address) {
+    const name = volume.tables.volume;
+    if (plain(this.typed)) {
+      const { slots, meant } = this.hits(volume);
+      if (!slots.some((words) => words.length)) return this.missing(volume);
+      return slots.map((words, slot) => (
+        <gott-reel
+          loom-key={`found${slot}`}
+          look="match"
+          label={`${SLOTS[slot]}s with it`}
+          rows={lines(words.map((w) => ({ id: w.id, lit: w === meant[slot], text: [w.text] })))}
+          choose={(id: number) => this.take(volume, volume.words.get(id))}
+        ></gott-reel>
+      ));
+    }
+    return kept.map((id, slot) => {
+      const words = this.words(volume, slot);
+      return (
+        <gott-reel
+          loom-key={`${name}${slot}`}
+          look="word"
+          label={SLOTS[slot]}
+          rows={lines(words.map((w) => ({ id: w.id, text: [w.text] })))}
+          index={words.findIndex((w) => w.id === id)}
+          pass={(word: number) => this.passed(slot, word, this.address(volume))}
+          rest={(word: number) => this.rested(slot, word, this.address(volume))}
+        ></gott-reel>
+      );
+    });
+  }
+
+  missing(volume: Volume) {
+    const { words, volume: id } = volume.tables;
+    const later = wordsWith(words.filter((w) => w.held === null), plain(this.typed)).map((w) => w.text);
+    return (
+      <p class="nothing" loom-key="missing">
+        {later.length
+          ? `${later.slice(0, 5).join(", ")}: not in ${called(id)} yet. A later volume gives ${later.length > 1 ? "them" : "it"}.`
+          : `${called(id)} has no such keyword.`}
+      </p>
+    );
+  }
+
+  /** From the line into the first list that has something. */
+  down() {
+    const reels = [...this.shadowRoot!.querySelectorAll<GottReel>("gott-reel")];
+    reels.find((reel) => reel.rows.length)?.focus();
+  }
+
   spin(volume: Volume) {
     this.w = [0, 1, 2]
       .map((slot) => this.words(volume, slot))
@@ -77,9 +147,17 @@ export class GottGate extends LoomElement {
       .join(".");
   }
 
+  /** What the story has put in the statue, where it leaves nothing to chance. */
+  set(volume: Volume, area: Area): number | null {
+    const { first } = volume.treasure(area);
+    return area.statue === "gott" && first.length === 1 ? first[0] : null;
+  }
+
   /** The list the statue draws from, with the five marked. */
   list(volume: Volume, area: Area): Rows {
     const { statue, items } = volume.tables;
+    const set = this.set(volume, area);
+    if (set !== null) return lines([{ id: set, lit: true, text: ["", items[set].name, kindOf(items[set])] }]);
     const list = statue.first[area.server][area.element];
     return {
       length: list.length,
@@ -101,7 +179,7 @@ export class GottGate extends LoomElement {
     flood(volume.area(server, kept)!.element);
     const v = this.v === NEWEST ? "" : this.v;
     const gott = area.statue === "gott";
-    const sum = gott ? terms(volume, area) : [];
+    const about = facts(volume, area);
     const find = (code: number) => void app.get(LoomRouter).go(to("/find", { v, s: server, i: code }));
     return (
       <>
@@ -117,47 +195,43 @@ export class GottGate extends LoomElement {
           spin={() => this.spin(volume)}
         ></gott-header>
         <main class="board">
-          {kept.map((id, slot) => {
-            const words = this.words(volume, slot);
-            return (
-              <gott-reel
-                loom-key={`${tables.volume}${slot}`}
-                look="word"
-                label={["First keyword", "Second keyword", "Third keyword"][slot]}
-                rows={lines(words.map((w) => ({ id: w.id, text: [w.text] })))}
-                index={words.findIndex((w) => w.id === id)}
-                pass={(word: number) => this.passed(slot, word, this.address(volume))}
-                rest={(word: number) => this.rested(slot, word, this.address(volume))}
-              ></gott-reel>
-            );
-          })}
+          <gott-field
+            class="keywords"
+            loom-key="line"
+            label="Find a keyword"
+            text={this.typed}
+            typed={(text: string) => (this.typed = text)}
+            enter={() => this.take(volume)}
+            down={() => this.down()}
+          ></gott-field>
+          {this.slots(volume, kept)}
           <gott-reel
             loom-key="treasure"
             look="treasure"
             label="The statue's list, from weak to strong"
             rows={gott ? this.list(volume, area) : lines([])}
-            index={Math.min(area.place + 2, LAST_PLACE)}
+            index={this.set(volume, area) === null ? Math.min(area.place + 2, LAST_PLACE) : 0}
             choose={find}
           ></gott-reel>
-          {[0, 1, 2].map((slot) => (
-            <div class="foot" loom-key={`foot${slot}`}>
-              {sum.filter((t) => t.slot === slot).map(term)}
-            </div>
-          ))}
+          <div class="terms" loom-key="terms">
+            {gott ? sum(volume, area).map(({ sign, number, why, from }) => term(sign, number, why, from)) : null}
+          </div>
           <div class="foot last" loom-key="last">
-            {sum.filter((t) => t.slot < 0).map(term)}
-            {gott ? (
-              <div>
-                <b>= {Math.min(area.place, LAST_PLACE)}</b> {this.begins(area)}
-              </div>
-            ) : null}
+            {!gott
+              ? null
+              : this.set(volume, area) === null
+                ? term("=", area.place, draws(area), `the list of ${tables.elements[area.element]}`)
+                : term("=", area.place, "only for what comes with it", "the story has set the rest")}
             <section>{this.gives(volume, area, find)}</section>
           </div>
-          <div class="below wide" loom-key="where">
-            <p>
-              {tables.elements[area.element]}. {FIELDS[area.fieldType]}, {floors(area.floors)}, foes up to level{" "}
-              {Math.max(area.foeLevel, area.foeLevelBelow)}.
-            </p>
+          <div class="below" loom-key="where">
+            <dl class="facts">
+              <dt>Field</dt>
+              <dd>{about.field}</dd>
+              {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}
+              <dt>Statue</dt>
+              <dd>{statue(area)}.</dd>
+            </dl>
             <p class="note">
               Turn a reel, or click it and type. An unofficial fan tool for the four .hack games on the PlayStation 2, not
               affiliated with Bandai Namco or CyberConnect2.{" "}
@@ -171,15 +245,11 @@ export class GottGate extends LoomElement {
     );
   }
 
-  begins(area: Area): string {
-    return area.place >= LAST_PLACE ? "the end of the list, so always the last" : "the first of five, all as likely";
-  }
-
   gives(volume: Volume, area: Area, find: (code: number) => void) {
     if (area.statue === "zeit") return <p>Chronicling puts a Zeit statue here, a race against the clock with prizes of its own.</p>;
     if (area.statue === "none") return <p>This area has no Gott statue.</p>;
     const { items } = volume.tables;
-    const { first, extras } = volume.treasure(area);
+    const { extras } = volume.treasure(area);
     const link = (code: number) => (
       <button class="link" onClick={() => find(code)}>
         {items[code]?.name}
@@ -188,7 +258,6 @@ export class GottGate extends LoomElement {
     const more = [...new Set(extras)];
     return (
       <>
-        {first.length === 1 ? <p>Here the story has put {link(first[0])} in it.</p> : null}
         <p>
           With it come two of{" "}
           {more.map((code, i) => (
@@ -204,8 +273,11 @@ export class GottGate extends LoomElement {
   }
 }
 
-const term = (t: Term) => (
-  <div>
-    <b>{t.sum}</b> {t.why}
+const term = (sign: string, number: number, why: string, from: string) => (
+  <div class="term">
+    <i>{sign}</i>
+    <b>{number}</b>
+    <span>{why}</span>
+    <small>{from}</small>
   </div>
 );
