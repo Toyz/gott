@@ -20,13 +20,19 @@ const look = css`
   }
 `;
 
+/** No server in particular. A number like theirs, since a prop that begins as null comes as a text. */
+export const ANY = -1;
+
 /** What is asked, the other way to ask it, the volume and the server. */
 @component("gott-header")
 @styles(base, links, look)
 export class GottHeader extends LoomElement {
-  @prop accessor title = "";
+  /** Not `title`: the browser would show that in a box of its own. */
+  @prop accessor asks = "";
   @prop accessor volume = "";
-  @prop accessor server = 0;
+  /** The server that is chosen, or `ANY` where that can be. */
+  @prop accessor server = ANY;
+  @prop accessor any = false;
   @prop accessor servers: Server[] = [];
   /** The other page: where it is with what it should open on, and what it is called here. */
   @prop accessor other = "/";
@@ -39,7 +45,7 @@ export class GottHeader extends LoomElement {
     return (
       <>
         <div>
-          <h1>{this.title}</h1>
+          <h1>{this.asks}</h1>
           <p class="ways">
             {this.spin ? (
               <button class="link" onClick={() => this.spin?.()}>
@@ -60,6 +66,11 @@ export class GottHeader extends LoomElement {
             ))}
           </div>
           <div role="group" aria-label="Server">
+            {this.any ? (
+              <button loom-key="any" aria-pressed={String(this.server === ANY)} onClick={() => this.pickServer?.(ANY)}>
+                Any
+              </button>
+            ) : null}
             {this.servers.map((s) => (
               <button loom-key={s.id} aria-pressed={String(s.id === this.server)} onClick={() => this.pickServer?.(s.id)}>
                 {s.name}

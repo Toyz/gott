@@ -180,15 +180,15 @@ export class GottGate extends LoomElement {
     const v = this.v === NEWEST ? "" : this.v;
     const gott = area.statue === "gott";
     const about = facts(volume, area);
-    const find = (code: number) => void app.get(LoomRouter).go(to("/find", { v, s: server, i: code }));
+    const find = (code: number) => void app.get(LoomRouter).go(to("/find", { v, i: code }));
     return (
       <>
         <gott-header
-          title="What is in the statue?"
+          asks="What is in the statue?"
           volume={tables.volume}
           server={server}
           servers={tables.servers}
-          other={to("/find", { v, s: this.s, i: gott ? tables.statue.first[server][area.element][Math.min(area.place + 2, LAST_PLACE)] : "" })}
+          other={to("/find", { v, i: gott ? tables.statue.first[server][area.element][Math.min(area.place + 2, LAST_PLACE)] : "" })}
           called="Start from an item"
           pickVolume={(id: string) => (this.v = id)}
           pickServer={(id: number) => (this.s = String(id))}

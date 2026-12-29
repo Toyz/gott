@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { draws, sum } from "../src/ui/effects";
-import { type Address, Atlas, type Tables, Volume, type Word } from "../src/solver";
+import { type Address, Atlas, type Found, type Tables, Volume, type Word } from "../src/solver";
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
 
@@ -79,18 +79,21 @@ describe.each(volumes)("%s", (name) => {
     const { statue, servers } = volume.tables;
     for (const { id: server } of servers) {
       const item = statue.first[server][3][97];
-      const found = atlas.find({ server, items: new Set([item]) });
+      const found = atlas.find({ servers: [server], items: new Set([item]) });
       expect(found.length).toBeGreaterThan(0);
-      const chance = new Map(found.map((f) => [f.words.join(), f]));
+      const chance = new Map([...found].map((f) => [f.words.join(), f]));
       expect(chance.size).toBe(found.length);
       const some = rows.filter(([s]) => s === server).map(([, words]) => words);
-      for (const words of [...some, ...found.slice(0, 500).map((f) => f.words)]) {
+      for (const words of [...some, ...[...found].slice(0, 500).map((f) => f.words)]) {
         const area = volume.area(server, words)!;
         const { first, extras } = volume.treasure(area);
         const hit = area.statue === "gott" && [...first, ...extras].includes(item);
         const f = chance.get(words.join());
         expect(!!f, `${server} ${words}`).toBe(hit);
-        if (f) expect([f.floors, f.foeLevel], `${words}`).toEqual([area.floors, area.foeLevelBelow]);
+        if (!f) continue;
+        expect([f.server, f.floors, f.foeLevel], `${words}`).toEqual([server, area.floors, area.foeLevelBelow]);
+        const share = (list: number[]) => list.filter((i) => i === item).length / list.length;
+        expect(f.chance, `${words}`).toBeCloseTo(1 - (1 - share(first)) * (1 - share(extras)) ** 2, 12);
       }
     }
   });
@@ -111,23 +114,47 @@ describe("a search", () => {
     expect(volume.tables.elements[area.element]).toBe("Wood");
     const names = volume.treasure(area).first.map((i) => volume.tables.items[i].name);
     expect(names).toEqual(["Magus Solleret", "Alien Leg Mail", "Tiger King", "Caduceus Rod", "Golden Crown"]);
-    const found = atlas.find({ server: omega, items: new Set([code("Caduceus Rod")]) });
-    expect(found.find((f) => f.words.join() === address.join())?.first).toBe(1);
+    const found = atlas.find({ servers: [omega], items: new Set([code("Caduceus Rod")]) });
+    expect([...found].find((f) => f.words.join() === address.join())?.chance).toBeCloseTo(0.2, 12);
   });
 
   it("does without the words one has not got", () => {
     const items = new Set([code("Caduceus Rod")]);
     const without = new Set([word("Haunted").id]);
-    const found = atlas.find({ server: omega, items, without });
+    const found = atlas.find({ servers: [omega], items, without });
     expect(found.length).toBeGreaterThan(0);
-    expect(found.some((f) => f.words.includes(word("Haunted").id))).toBe(false);
+    expect([...found].some((f) => f.words.includes(word("Haunted").id))).toBe(false);
   });
 
   it("keeps to the floors and the foes asked for", () => {
     const items = new Set([code("Caduceus Rod")]);
-    const all = atlas.find({ server: omega, items });
-    const few = atlas.find({ server: omega, items, maxFloors: 2, maxFoeLevel: 80 });
+    const all = atlas.find({ servers: [omega], items });
+    const few = atlas.find({ servers: [omega], items, maxFloors: 2, maxFoeLevel: 80 });
     expect(few.length).toBeLessThan(all.length);
-    expect(few.every((f) => f.floors <= 2 && f.foeLevel <= 80)).toBe(true);
+    expect([...few].every((f) => f.floors <= 2 && f.foeLevel <= 80)).toBe(true);
+  });
+
+  it("looks on any server at once, the best of all of them first", () => {
+    const items = new Set([code("Fire Helm")]);
+    const servers = volume.tables.servers.map((s) => s.id);
+    const all = [...atlas.find({ servers, items })];
+    const key = (f: Found) => [f.server, ...f.words].join();
+    const each = servers.flatMap((server) => [...atlas.find({ servers: [server], items })]);
+    expect(new Set(all.map((f) => f.server)).size).toBeGreaterThan(1);
+    expect(all.map(key).sort()).toEqual(each.map(key).sort());
+    for (let i = 1; i < all.length; i++) {
+      const [a, b] = [all[i - 1], all[i]];
+      const order = b.chance - a.chance || a.floors - b.floors || a.foeLevel - b.foeLevel || a.server - b.server;
+      expect(order).toBeLessThanOrEqual(1e-12);
+    }
+  });
+
+  it("keeps those with a word of each set", () => {
+    const all = atlas.find({ servers: [omega], items: new Set([code("Tiger King")]) });
+    const [a, c] = [new Set([word("Graceful").id, word("Collapsed").id]), new Set([word("Aqua Field").id, word("Haunted").id])];
+    const want = [...all].filter((f) => f.words.some((id) => a.has(id)) && f.words.some((id) => c.has(id)));
+    expect(want.length).toBeGreaterThan(0);
+    expect([...all.having([a, c])]).toEqual(want);
+    expect(all.having([]).length).toBe(all.length);
   });
 });

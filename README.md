@@ -9,8 +9,8 @@ items. This page works that out, both ways:
   Below is the sum that leads there, each number with the keyword it is from, and what the area is like: its
   field, sky and element, its portals, its floors and rooms, and the level of its foes.
 - **Where is it?** Choose an item by its name or its kind, and the three keywords to enter for it are there, with
-  every other area that can give it, the likeliest first. Those can be narrowed to a keyword, to fewer floors or
-  to weaker foes, and keywords you do not have can be left out.
+  every other area that can give it, the likeliest first, on any server or on one. Those can be narrowed to a
+  keyword, to fewer floors or to weaker foes, and keywords you do not have can be left out.
 
 The page takes the colour of the area's element.
 

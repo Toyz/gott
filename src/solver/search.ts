@@ -2,7 +2,8 @@ import { type Area, LAST_PLACE, Volume, ZEIT_WORD, byPriority, heldWeather } fro
 import type { Address, Word } from "./types";
 
 export interface Query {
-  server: number;
+  /** The servers any of which will do. */
+  servers: readonly number[];
   /** The codes any of which will do. */
   items: ReadonlySet<number>;
   /** Words to do without: an address is made of the others alone. */
@@ -13,14 +14,83 @@ export interface Query {
 }
 
 export interface Found {
+  server: number;
   words: Address;
-  /** How many of the five draws of the first item give it. */
-  first: number;
   /** The chance of one of them at least among the three items, 0 to 1. */
   chance: number;
   floors: number;
   foeLevel: number;
 }
+
+/**
+ * What a search found, the likeliest first, then the shortest and the safest. There can be millions, so
+ * each is one number, and an address only when it is asked for. From the top of the number down: the chance
+ * that it is none of them in 125ths, floors, foes, server, and the address's place among all.
+ */
+export class Finds {
+  constructor(
+    readonly slots: Word[][],
+    readonly packed: Float64Array,
+  ) {}
+
+  get length(): number {
+    return this.packed.length;
+  }
+
+  at(i: number): Found {
+    const all = this.packed[i];
+    const [, B, C] = this.slots;
+    const at = all % ADDRESSES;
+    const how = Math.floor(all / ADDRESSES);
+    const place = [Math.floor(at / (B.length * C.length)), Math.floor(at / C.length) % B.length, at % C.length];
+    return {
+      server: how & 7,
+      words: place.map((n, slot) => this.slots[slot][n].id) as Address,
+      chance: 1 - (how >>> 15) / MISS,
+      floors: (how >>> 11) & 0xf,
+      foeLevel: (how >>> 3) & 0xff,
+    };
+  }
+
+  /** The same for those that differ in nothing but their words. */
+  kind(i: number): number {
+    return Math.floor(this.packed[i] / ADDRESSES);
+  }
+
+  /** Those with a word of each of the sets. */
+  having(sets: ReadonlySet<number>[]): Finds {
+    if (!sets.length) return this;
+    const [A, B, C] = this.slots;
+    // For each word the sets it is in, a bit each.
+    const bits = this.slots.map((words) => words.map((w) => sets.reduce((n, ids, k) => (ids.has(w.id) ? n | (1 << k) : n), 0)));
+    const want = 2 ** sets.length - 1;
+    const pair = B.length * C.length;
+    const mask = new Uint8Array(A.length * pair);
+    bits[0].forEach((a, i) =>
+      bits[1].forEach((b, j) =>
+        bits[2].forEach((c, k) => {
+          if ((a | b | c) === want) mask[i * pair + j * C.length + k] = 1;
+        }),
+      ),
+    );
+    return new Finds(this.slots, this.packed.filter((all) => mask[all % ADDRESSES] === 1));
+  }
+
+  *[Symbol.iterator](): Generator<Found> {
+    for (let i = 0; i < this.length; i++) yield this.at(i);
+  }
+}
+
+/** More than a volume has addresses. */
+const ADDRESSES = 2 ** 21;
+/** A chance is of so many: a draw of five, and two more. */
+const MISS = 125;
+
+/** One draw of the first item of which `n` in five hit, and two of the extras of which `m` do: how many of 125 miss. */
+const misses = (n: number, m: number): number => (5 - n) * (5 - m) ** 2;
+
+const found = (miss: number, floors: number, foeLevel: number, server: number, at: number): number =>
+  ((miss << 15) | (floors << 11) | (foeLevel << 3) | server) * ADDRESSES + at;
 
 /** What the search needs of an address, in one number. */
 const PLACE_BITS = 8;
@@ -87,10 +157,17 @@ export class Atlas {
     return made;
   }
 
-  /** The addresses that can give one of the items, the likeliest and shortest first. */
-  find(query: Query): Found[] {
+  /** The addresses that can give one of the items. */
+  find(query: Query): Finds {
+    const into = new Float64Array(query.servers.length * this.size);
+    const n = query.servers.reduce((n, server) => this.#on(server, query, into, n), 0);
+    return new Finds(this.#slots, into.slice(0, n).sort());
+  }
+
+  /** Those of one server, put into `into` from `n` on. Gives back where they end. */
+  #on(server: number, query: Query, into: Float64Array, n: number): number {
     const { tables } = this.volume;
-    const { server, items, without, maxFloors = Infinity, maxFoeLevel = Infinity } = query;
+    const { items, without, maxFloors = Infinity, maxFoeLevel = Infinity } = query;
     const [A, B, C] = this.#slots;
     // How many of the five draws from each place on hit.
     const hits = (list: number[]) =>
@@ -102,8 +179,8 @@ export class Atlas {
     const first = tables.statue.first[server].map(hits);
     const extras = hits(tables.statue.extras[server]);
     const foeLevels = tables.foeLevels[server];
-    const found: Found[] = [];
-    let at = 0;
+    const stories = this.#stories(server);
+    let at = -1;
     for (const a of A) {
       if (without?.has(a.id)) {
         at += B.length * C.length;
@@ -115,52 +192,53 @@ export class Atlas {
           continue;
         }
         for (const c of C) {
-          const made = this.#made[at++];
+          const made = this.#made[++at];
           if (made === NOTHING || without?.has(c.id)) continue;
           const { place, foes, floors, element } = unpack(made);
-          const [n, m] = [first[element][place], extras[place]];
-          if ((n === 0 && m === 0) || floors > maxFloors) continue;
+          const miss = misses(first[element][place], extras[place]);
+          if (miss === MISS || floors > maxFloors) continue;
           const foeLevel = foeLevels[element][Math.min(foes, foeLevels[element].length - 1)];
-          if (foeLevel > maxFoeLevel) continue;
-          found.push({ words: [a.id, b.id, c.id], first: n, chance: chanceOf(n / 5, m), floors, foeLevel });
+          if (foeLevel > maxFoeLevel || stories.has(at)) continue;
+          into[n++] = found(miss, floors, foeLevel, server, at);
         }
       }
     }
-    return this.#withStories(query, found).sort(
-      (x, y) => y.chance - x.chance || x.floors - y.floors || x.foeLevel - y.foeLevel,
-    );
-  }
-
-  /** The server's story areas are not what their words make elsewhere: asked for one by one. */
-  #withStories({ server, items, without, maxFloors = Infinity, maxFoeLevel = Infinity }: Query, found: Found[]): Found[] {
-    const story = new Map<string, Area>();
-    for (const s of this.volume.tables.stories) {
-      if (s.server !== server) continue;
-      const area = this.volume.area(server, s.words);
-      if (area) story.set(area.words.join(), area);
-    }
-    const kept = found.filter((f) => !this.volume.story(server, f.words));
-    for (const area of story.values()) {
+    for (const [at, area] of stories) {
       if (area.statue !== "gott" || area.words.some((id) => without?.has(id))) continue;
       if (area.floors > maxFloors || area.foeLevelBelow > maxFoeLevel) continue;
       const { first, extras } = this.volume.treasure(area);
-      const n = first.filter((i) => items.has(i)).length;
-      const m = extras.filter((i) => items.has(i)).length;
-      if (n === 0 && m === 0) continue;
-      kept.push({
-        words: area.words,
-        first: n,
-        chance: chanceOf(n / first.length, m),
-        floors: area.floors,
-        foeLevel: area.foeLevelBelow,
-      });
+      const hit = (list: number[]) => (5 * list.filter((i) => items.has(i)).length) / list.length;
+      const miss = misses(hit(first), hit(extras));
+      if (miss < MISS) into[n++] = found(miss, area.floors, area.foeLevelBelow, server, at);
     }
-    return kept;
+    return n;
+  }
+
+  /**
+   * The story areas of a server by their places among all addresses. They are not what their words make
+   * elsewhere, so they are asked for one by one. A text that two words have makes two addresses of one.
+   */
+  #stories(server: number): Map<number, Area> {
+    const areas = new Map<number, Area>();
+    const [, B, C] = this.#slots;
+    for (const s of this.volume.tables.stories) {
+      if (s.server !== server) continue;
+      const [as, bs, cs] = s.words.map((id, slot) => {
+        const text = this.volume.words.get(id)?.text;
+        return this.#slots[slot].flatMap((w, n) => (w.text === text ? [n] : []));
+      });
+      for (const a of as) {
+        for (const b of bs) {
+          for (const c of cs) {
+            const area = this.volume.area(server, [this.#slots[0][a].id, B[b].id, C[c].id]);
+            if (area) areas.set((a * B.length + b) * C.length + c, area);
+          }
+        }
+      }
+    }
+    return areas;
   }
 }
-
-/** One draw of the first item, and two of the extras of which `m` in five hit. */
-const chanceOf = (first: number, m: number): number => 1 - (1 - first) * (1 - m / 5) ** 2;
 
 const pack = (place: number, foes: number, floors: number, element: number): number =>
   ((((element << FLOOR_BITS) | floors) << (PLACE_BITS + FOES_BITS)) | (foes << PLACE_BITS) | place) >>> 0;
