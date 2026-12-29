@@ -1,9 +1,9 @@
 import { LoomElement, app, component, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
 import { type Address, type Area, type Heard, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
-import { NEWEST, called, loadVolume } from "../state";
+import { NEWEST, VOLUMES, called, loadGames } from "../state";
 import { flood } from "../tokens";
-import { draws, facts, statue, sum } from "./effects";
+import { draws, facts, statue, sum, when } from "./effects";
 import "./field";
 import "./header";
 import { type GottReel, type Rows, lines } from "./reel";
@@ -28,6 +28,7 @@ export class GottGate extends LoomElement {
   @prop({ query: "s", sync: true }) accessor s = "";
   @prop({ query: "w", sync: true }) accessor w = "";
   @reactive accessor volume: Volume | null = null;
+  #games: Volume[] = [];
   /** The words under the marks while the reels turn. */
   @reactive accessor live: Address | null = null;
   /** What is typed on the line. */
@@ -40,9 +41,9 @@ export class GottGate extends LoomElement {
 
   @watch("v")
   async load() {
-    const volume = await loadVolume(this.v);
+    this.#games = await loadGames();
     this.live = null;
-    this.volume = volume;
+    this.volume = this.#games[VOLUMES.findIndex((v) => v.id === this.v)] ?? this.#games.at(-1)!;
   }
 
   /** The server asked for, or the last the volume opens. */
@@ -226,6 +227,8 @@ export class GottGate extends LoomElement {
           </div>
           <div class="below" loom-key="where">
             <dl class="facts">
+              <dt>Games</dt>
+              <dd>{when(this.#games, server, area.words)}</dd>
               <dt>Field</dt>
               <dd>{about.field}</dd>
               {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}

@@ -20,6 +20,8 @@ const look = css`
   }
 `;
 
+/** No game in particular, by the name the address bar has for it. */
+export const ANY_GAME = "any";
 /** No server in particular. A number like theirs, since a prop that begins as null comes as a text. */
 export const ANY = -1;
 
@@ -32,6 +34,7 @@ export class GottHeader extends LoomElement {
   @prop accessor volume = "";
   /** The server that is chosen, or `ANY` where that can be. */
   @prop accessor server = ANY;
+  /** Whether it can be any game and any server. */
   @prop accessor any = false;
   @prop accessor servers: Server[] = [];
   /** The other page: where it is with what it should open on, and what it is called here. */
@@ -58,8 +61,8 @@ export class GottHeader extends LoomElement {
           </p>
         </div>
         <div class="choices">
-          <div role="group" aria-label="Volume">
-            {VOLUMES.map((v) => (
+          <div role="group" aria-label="Game">
+            {(this.any ? [{ id: ANY_GAME, name: "Any game" }, ...VOLUMES] : VOLUMES).map((v) => (
               <button aria-pressed={String(v.id === this.volume)} onClick={() => this.pickVolume?.(v.id)}>
                 {v.name}
               </button>
@@ -68,7 +71,7 @@ export class GottHeader extends LoomElement {
           <div role="group" aria-label="Server">
             {this.any ? (
               <button loom-key="any" aria-pressed={String(this.server === ANY)} onClick={() => this.pickServer?.(ANY)}>
-                Any
+                Any server
               </button>
             ) : null}
             {this.servers.map((s) => (

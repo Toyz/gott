@@ -1,11 +1,11 @@
 import { LoomElement, app, component, css, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
-import { Finds, type Found, type Server, type Volume, type Word, answers, plain, wordsWith } from "../solver";
-import { NEWEST, atlasOf, called, cross, crossed, loadVolume, without } from "../state";
+import { Finds, type Found, type Server, type Volume, type Word, answers, inAnyGame, plain, wordsWith } from "../solver";
+import { NEWEST, VOLUMES, atlasOf, called, cross, crossed, loadGames, without } from "../state";
 import { flood } from "../tokens";
-import { facts, floors, statue } from "./effects";
+import { facts, floors, statue, when } from "./effects";
 import "./field";
-import { ANY } from "./header";
+import { ANY, ANY_GAME } from "./header";
 import { type GottReel, type Line, type Rows, lines } from "./reel";
 import { base, board, kindOf, links, to } from "./shared";
 
@@ -73,7 +73,7 @@ function odds(chance: number): string {
   return fifths === 5 ? "always" : `${fifths} in 5`;
 }
 
-const group = (f: Found) => `${odds(f.chance)}, ${floors(f.floors)}, foes up to level ${f.foeLevel}`;
+const group = (f: Found) => `${odds(f.chance)}, ${floors(f.floors)}, foes up to ${f.foeLevel}`;
 const same = (a: Found, b: Found | null) => a.server === b?.server && a.words.join() === b.words.join();
 
 /** The addresses that can give an item. */
@@ -81,12 +81,14 @@ const same = (a: Found, b: Found | null) => a.server === b?.server && a.words.jo
 @component("gott-find")
 @styles(base, links, board, look)
 export class GottFind extends LoomElement {
-  @prop({ query: "v", sync: true }) accessor v = NEWEST;
+  @prop({ query: "v", sync: true }) accessor v = ANY_GAME;
   @prop({ query: "s", sync: true }) accessor s = "";
   @prop({ query: "i", sync: { history: "push" } }) accessor i = "";
   @prop({ query: "floors", sync: true }) accessor floors = FLOORS;
   @prop({ query: "foes", sync: { debounce: 200 } }) accessor foes = FOES;
+  /** The game that is chosen; for any the last, which has all that the others have. */
   @reactive accessor volume: Volume | null = null;
+  #games: Volume[] = [];
   /** Whether the keywords are out to be crossed out. */
   @reactive accessor crossing = false;
   /** What is typed to find a keyword, and to find an item. */
@@ -111,8 +113,19 @@ export class GottFind extends LoomElement {
 
   @watch("v")
   async load() {
-    this.volume = await loadVolume(this.v);
+    this.#games = await loadGames();
+    this.volume = this.#games[this.game] ?? this.#games.at(-1)!;
     this.search();
+  }
+
+  /** The place of the game that is chosen among the four; -1 for any. */
+  get game(): number {
+    return VOLUMES.findIndex((v) => v.id === this.v);
+  }
+
+  /** Whose keywords are crossed out: a game's, or those of any. */
+  get whose(): string {
+    return this.game < 0 ? ANY_GAME : this.v;
   }
 
   @watch("s")
@@ -122,15 +135,17 @@ export class GottFind extends LoomElement {
   search() {
     const volume = this.volume;
     if (!volume) return;
-    this.#all = this.i
-      ? atlasOf(volume).find({
-          servers: this.servers(volume),
-          items: new Set([Number(this.i)]),
-          without: without(volume),
-          maxFloors: Number(this.floors),
-          maxFoeLevel: Number(this.foes),
-        })
-      : NONE;
+    const { game } = this;
+    const query = {
+      servers: this.servers(volume),
+      items: new Set([Number(this.i)]),
+      without: without(volume, this.whose),
+      maxFloors: Number(this.floors),
+      maxFoeLevel: Number(this.foes),
+    };
+    if (!this.i || !query.servers.length) this.#all = NONE;
+    else if (game < 0) this.#all = inAnyGame(this.#games.map(atlasOf), query);
+    else this.#all = atlasOf(volume).find({ ...query, game });
     this.narrow();
   }
 
@@ -222,7 +237,8 @@ export class GottFind extends LoomElement {
         if (n < 0) {
           const f = this.found.at(-1 - n);
           const { name, symbol } = volume.tables.servers.find((s) => s.id === f.server)!;
-          return { id: -1, head: true, text: [`${asked === ANY ? `${symbol} ${name}, ` : ""}${group(f)}`] };
+          const where = [...(this.game < 0 ? [VOLUMES[f.game].name] : []), ...(asked === ANY ? [`${symbol} ${name}`] : [])];
+          return { id: -1, head: true, text: [[...where, group(f)].join(", ")] };
         }
         const { words } = this.found.at(n);
         const lit = same(this.found.at(n), this.told);
@@ -241,14 +257,14 @@ export class GottFind extends LoomElement {
     const given = this.given(volume);
     const listed = this.listed(volume);
     const item = tables.items[Number(this.i)];
-    const v = this.v === NEWEST ? "" : this.v;
+    const v = this.game < 0 || this.v === NEWEST ? "" : this.v;
     const { told } = this;
-    if (told) flood(volume.area(told.server, told.words)!.element);
+    if (told) flood(this.#games[told.game].area(told.server, told.words)!.element);
     return (
       <>
         <gott-header
           asks={item ? `Where is ${item.name}?` : "Where is it?"}
-          volume={tables.volume}
+          volume={this.whose}
           any={true}
           server={this.asked(volume)}
           servers={tables.servers}
@@ -279,11 +295,11 @@ export class GottFind extends LoomElement {
                 choose={(code: number) => (this.i = String(code))}
               ></gott-reel>
             ) : (
-              <p class="nothing">{called(tables.volume)} has no such item in its statues.</p>
+              <p class="nothing">{this.game < 0 ? "No statue of the four games has such an item." : `${called(this.v)} has no such item in its statues.`}</p>
             )}
           </section>
           <section class="answer" aria-label="Keywords">
-            {this.crossing ? this.pools(volume) : told ? this.answer(volume, told) : <p class="nothing">{this.nothing(volume)}</p>}
+            {this.crossing ? this.pools(volume) : told ? this.answer(told) : <p class="nothing">{this.nothing(volume)}</p>}
           </section>
         </main>
       </>
@@ -331,7 +347,8 @@ export class GottFind extends LoomElement {
   }
 
   /** The three keywords to enter, what is there, and the other areas that would do. */
-  answer(volume: Volume, told: Found) {
+  answer(told: Found) {
+    const volume = this.#games[told.game];
     const { tables } = volume;
     const { server } = told;
     const area = volume.area(server, told.words)!;
@@ -340,14 +357,16 @@ export class GottFind extends LoomElement {
     const more = this.found.length - 1;
     const others =
       more > 0 ? `Or one of ${more.toLocaleString("en")} more` : more < 0 ? "None of the others has that keyword" : "No other area";
-    const out = crossed.value[tables.volume]?.length ?? 0;
+    const out = crossed.value[this.whose]?.length ?? 0;
     const chance = odds(told.chance);
+    // A few names were put right from one game to the next.
+    const [theirs, ours] = [tables, this.volume!.tables].map((t) => t.items[Number(this.i)]?.name);
     const open = () =>
-      void app.get(LoomRouter).go(to("/", { v: this.v === NEWEST ? "" : this.v, s: server, w: told.words.join(".") }));
+      void app.get(LoomRouter).go(to("/", { v: tables.volume === NEWEST ? "" : tables.volume, s: server, w: told.words.join(".") }));
     return (
       <>
         <p class="lead">
-          Enter these three keywords at the Chaos Gate of {symbol} {name}
+          In {called(tables.volume)}, enter these three keywords at the Chaos Gate of {symbol} {name}
         </p>
         <div class="three enter">
           {told.words.map((id) => (
@@ -355,12 +374,15 @@ export class GottFind extends LoomElement {
           ))}
         </div>
         <dl class="facts">
+          <dt>Games</dt>
+          <dd>{when(this.#games, server, told.words)}</dd>
           <dt>Field</dt>
           <dd>{about.field}</dd>
           {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}
           <dt>Statue</dt>
           <dd>
-            {statue(area)}, {chance === "always" ? "which always has it" : `${chance} to have it`}.{" "}
+            {statue(area)}
+            {theirs === ours ? "" : `, where it is called ${theirs}`}, {chance === "always" ? "which always has it" : `${chance} to have it`}.{" "}
             <button class="link" onClick={open}>
               See the sum, and what else it can have
             </button>
@@ -419,9 +441,18 @@ export class GottFind extends LoomElement {
   nothing(volume: Volume) {
     if (!this.i) return "Choose an item to see which keywords lead to it.";
     const having = this.having(volume);
-    if (!having.length) return "No server of this volume has it.";
+    if (!having.length) {
+      return (
+        <>
+          {called(volume.tables.volume)} does not have it.{" "}
+          <button class="link" onClick={() => (this.v = ANY_GAME)}>
+            Look in any game
+          </button>
+        </>
+      );
+    }
     const asked = this.asked(volume);
-    if (asked === ANY || having.some((s) => s.id === asked)) return this.loosen(volume);
+    if (asked === ANY || having.some((s) => s.id === asked)) return this.loosen();
     return (
       <>
         {volume.tables.servers.find((s) => s.id === asked)!.name} does not have it, but{" "}
@@ -435,7 +466,7 @@ export class GottFind extends LoomElement {
 
   /** The keywords the volume gives, a list for each place in an address, to be crossed out and brought back. */
   pools(volume: Volume) {
-    const out = without(volume);
+    const out = without(volume, this.whose);
     const typed = plain(this.typed);
     const given = (slot: string) =>
       wordsWith(volume.tables.words.filter((w) => w.slot === slot && w.held !== null), typed);
@@ -453,7 +484,7 @@ export class GottFind extends LoomElement {
               look="pool"
               label={["First keywords", "Second keywords", "Third keywords"][i]}
               rows={lines(given(slot).map((w) => ({ id: w.id, text: [w.text], out: out.has(w.id) })))}
-              choose={(id: number) => cross(volume, [volume.words.get(id)!], !out.has(id))}
+              choose={(id: number) => cross(this.whose, [volume.words.get(id)!], !out.has(id))}
             ></gott-reel>
           ))}
         </div>
@@ -462,12 +493,12 @@ export class GottFind extends LoomElement {
   }
 
   /** Nothing is left within the limits: the way back. */
-  loosen(volume: Volume) {
+  loosen() {
     const free = () => {
       this.floors = FLOORS;
       this.foes = FOES;
     };
-    const out = crossed.value[volume.tables.volume]?.length ?? 0;
+    const out = crossed.value[this.whose]?.length ?? 0;
     const limited = Number(this.floors) < FLOORS || Number(this.foes) < FOES;
     return (
       <>
@@ -490,8 +521,8 @@ export class GottFind extends LoomElement {
   sets(volume: Volume) {
     const given = volume.tables.words.filter((w) => w.held !== null);
     const only = (keep: (w: Word) => boolean) => {
-      cross(volume, given, false);
-      cross(volume, given.filter((w) => !keep(w)), true);
+      cross(this.whose, given, false);
+      cross(this.whose, given.filter((w) => !keep(w)), true);
     };
     const link = (says: string, does: () => void) => (
       <button class="link" onClick={does}>
@@ -501,8 +532,8 @@ export class GottFind extends LoomElement {
     return (
       <>
         {link("Done", () => this.cross(false))}
-        {link("Keep only this volume's", () => only((w) => w.held !== "carried"))}
-        {link("Keep only a new game's", () => only((w) => w.held === "start"))}
+        {this.game < 0 ? null : link("Keep only this game's", () => only((w) => w.held !== "carried"))}
+        {this.game < 0 ? null : link("Keep only those of its start", () => only((w) => w.held === "start"))}
         {link("Keep all", () => only(() => true))}
       </>
     );

@@ -1,4 +1,5 @@
-import { type Address, type Area, type Attributes, LAST_PLACE, type Volume, type Word } from "../solver";
+import { type Address, type Area, type Attributes, LAST_PLACE, type Volume, type Word, firstOf } from "../solver";
+import { called } from "../volumes";
 
 export const FIELDS = [
   "Lava field",
@@ -44,6 +45,18 @@ export function facts(volume: Volume, area: Area): { field: string; dungeon: str
     field: `${FIELDS[fieldType]}, ${sky}, which makes its element ${volume.tables.elements[area.element]}. ${portals} up to level ${area.foeLevel}.`,
     dungeon: dungeon(`${least} to ${most} rooms on ${area.floors === 1 ? "it" : "each"}, `),
   };
+}
+
+/** The games an area can be entered in. */
+export function when(games: Volume[], server: number, words: Address): string {
+  const first = firstOf(games, server, words);
+  if (first < 0) return "None gives all three keywords.";
+  const name = called(games[first].tables.volume);
+  const later = games.slice(first + 1);
+  if (!later.length) return `${name}.`;
+  const carried = later.some((v) => words.some((id) => v.words.get(id)!.held === "carried"));
+  if (carried) return `${name}, and the later ones with a save carried over.`;
+  return first ? `${name} and every later one.` : "Any of the four.";
 }
 
 /** Where its statue is. */

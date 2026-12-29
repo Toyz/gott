@@ -8,12 +8,17 @@ export interface Query {
   items: ReadonlySet<number>;
   /** Words to do without: an address is made of the others alone. */
   without?: ReadonlySet<number>;
+  /** Words an address must have one of. */
+  needs?: ReadonlySet<number>;
   /** The most floors, and the strongest foe on the last. */
   maxFloors?: number;
   maxFoeLevel?: number;
+  /** A number from 0 to 3 that all it finds is given. */
+  game?: number;
 }
 
 export interface Found {
+  game: number;
   server: number;
   words: Address;
   /** The chance of one of them at least among the three items, 0 to 1. */
@@ -23,9 +28,10 @@ export interface Found {
 }
 
 /**
- * What a search found, the likeliest first, then the shortest and the safest. There can be millions, so
- * each is one number, and an address only when it is asked for. From the top of the number down: the chance
- * that it is none of them in 125ths, floors, foes, server, and the address's place among all.
+ * What a search found, the likeliest first, then the earliest game's, the shortest and the safest. There can
+ * be millions, so each is one number, and an address only when it is asked for. From the top of the number
+ * down: the chance that it is none of them in 125ths, game, floors, foes, server, and the address's place
+ * among all.
  */
 export class Finds {
   constructor(
@@ -44,9 +50,10 @@ export class Finds {
     const how = Math.floor(all / ADDRESSES);
     const place = [Math.floor(at / (B.length * C.length)), Math.floor(at / C.length) % B.length, at % C.length];
     return {
+      game: (how >>> 15) & 3,
       server: how & 7,
       words: place.map((n, slot) => this.slots[slot][n].id) as Address,
-      chance: 1 - (how >>> 15) / MISS,
+      chance: 1 - (how >>> 17) / MISS,
       floors: (how >>> 11) & 0xf,
       foeLevel: (how >>> 3) & 0xff,
     };
@@ -89,8 +96,8 @@ const MISS = 125;
 /** One draw of the first item of which `n` in five hit, and two of the extras of which `m` do: how many of 125 miss. */
 const misses = (n: number, m: number): number => (5 - n) * (5 - m) ** 2;
 
-const found = (miss: number, floors: number, foeLevel: number, server: number, at: number): number =>
-  ((miss << 15) | (floors << 11) | (foeLevel << 3) | server) * ADDRESSES + at;
+const packed = (miss: number, game: number, floors: number, foeLevel: number, server: number, at: number): number =>
+  ((miss << 17) | (game << 15) | (floors << 11) | (foeLevel << 3) | server) * ADDRESSES + at;
 
 /** What the search needs of an address, in one number. */
 const PLACE_BITS = 8;
@@ -104,13 +111,17 @@ const NOTHING = 0xffffffff;
  * nothing of it but in the story's own areas, which the search asks for one by one.
  */
 export class Atlas {
-  readonly #slots: Word[][];
+  /** What was worked out by what it was worked out from: the four games have the same. */
+  static readonly #worked = new Map<string, Uint32Array>();
+  readonly slots: Word[][];
   readonly #made: Uint32Array;
 
   constructor(readonly volume: Volume) {
-    const { words } = volume.tables;
-    this.#slots = ["A", "B", "C"].map((slot) => words.filter((w) => w.slot === slot));
-    this.#made = this.#work();
+    const { words, springDungeon, dungeonSizes, elementOf } = volume.tables;
+    this.slots = ["A", "B", "C"].map((slot) => words.filter((w) => w.slot === slot));
+    const from = JSON.stringify([words.map((w) => [w.id, w.slot, w.priority, w.sets]), springDungeon, dungeonSizes, elementOf]);
+    this.#made = Atlas.#worked.get(from) ?? this.#work();
+    Atlas.#worked.set(from, this.#made);
   }
 
   get size(): number {
@@ -119,7 +130,7 @@ export class Atlas {
 
   #work(): Uint32Array {
     const { springDungeon, dungeonSizes, elementOf } = this.volume.tables;
-    const [A, B, C] = this.#slots;
+    const [A, B, C] = this.slots;
     const made = new Uint32Array(A.length * B.length * C.length);
     let at = 0;
     for (const a of A) {
@@ -159,16 +170,14 @@ export class Atlas {
 
   /** The addresses that can give one of the items. */
   find(query: Query): Finds {
-    const into = new Float64Array(query.servers.length * this.size);
-    const n = query.servers.reduce((n, server) => this.#on(server, query, into, n), 0);
-    return new Finds(this.#slots, into.slice(0, n).sort());
+    return together([[this, query]]);
   }
 
-  /** Those of one server, put into `into` from `n` on. Gives back where they end. */
-  #on(server: number, query: Query, into: Float64Array, n: number): number {
+  /** Those of one server, put into `into` in no order. Gives back how many. */
+  collect(server: number, query: Query, into: Float64Array): number {
     const { tables } = this.volume;
-    const { items, without, maxFloors = Infinity, maxFoeLevel = Infinity } = query;
-    const [A, B, C] = this.#slots;
+    const { items, without, needs, maxFloors = Infinity, maxFoeLevel = Infinity, game = 0 } = query;
+    const [A, B, C] = this.slots;
     // How many of the five draws from each place on hit.
     const hits = (list: number[]) =>
       Uint8Array.from({ length: 256 }, (_, place) => {
@@ -180,6 +189,8 @@ export class Atlas {
     const extras = hits(tables.statue.extras[server]);
     const foeLevels = tables.foeLevels[server];
     const stories = this.#stories(server);
+    const lacks = (...words: number[]) => needs !== undefined && !words.some((id) => needs.has(id));
+    let n = 0;
     let at = -1;
     for (const a of A) {
       if (without?.has(a.id)) {
@@ -191,25 +202,26 @@ export class Atlas {
           at += C.length;
           continue;
         }
+        const short = lacks(a.id, b.id);
         for (const c of C) {
           const made = this.#made[++at];
-          if (made === NOTHING || without?.has(c.id)) continue;
+          if (made === NOTHING || without?.has(c.id) || (short && lacks(c.id))) continue;
           const { place, foes, floors, element } = unpack(made);
           const miss = misses(first[element][place], extras[place]);
           if (miss === MISS || floors > maxFloors) continue;
           const foeLevel = foeLevels[element][Math.min(foes, foeLevels[element].length - 1)];
           if (foeLevel > maxFoeLevel || stories.has(at)) continue;
-          into[n++] = found(miss, floors, foeLevel, server, at);
+          into[n++] = packed(miss, game, floors, foeLevel, server, at);
         }
       }
     }
     for (const [at, area] of stories) {
-      if (area.statue !== "gott" || area.words.some((id) => without?.has(id))) continue;
+      if (area.statue !== "gott" || area.words.some((id) => without?.has(id)) || lacks(...area.words)) continue;
       if (area.floors > maxFloors || area.foeLevelBelow > maxFoeLevel) continue;
       const { first, extras } = this.volume.treasure(area);
       const hit = (list: number[]) => (5 * list.filter((i) => items.has(i)).length) / list.length;
       const miss = misses(hit(first), hit(extras));
-      if (miss < MISS) into[n++] = found(miss, area.floors, area.foeLevelBelow, server, at);
+      if (miss < MISS) into[n++] = packed(miss, game, area.floors, area.foeLevelBelow, server, at);
     }
     return n;
   }
@@ -220,17 +232,17 @@ export class Atlas {
    */
   #stories(server: number): Map<number, Area> {
     const areas = new Map<number, Area>();
-    const [, B, C] = this.#slots;
+    const [, B, C] = this.slots;
     for (const s of this.volume.tables.stories) {
       if (s.server !== server) continue;
       const [as, bs, cs] = s.words.map((id, slot) => {
         const text = this.volume.words.get(id)?.text;
-        return this.#slots[slot].flatMap((w, n) => (w.text === text ? [n] : []));
+        return this.slots[slot].flatMap((w, n) => (w.text === text ? [n] : []));
       });
       for (const a of as) {
         for (const b of bs) {
           for (const c of cs) {
-            const area = this.volume.area(server, [this.#slots[0][a].id, B[b].id, C[c].id]);
+            const area = this.volume.area(server, [this.slots[0][a].id, B[b].id, C[c].id]);
             if (area) areas.set((a * B.length + b) * C.length + c, area);
           }
         }
@@ -238,6 +250,47 @@ export class Atlas {
     }
     return areas;
   }
+}
+
+/** What several searches find. Their volumes must have the same words, in the same order. */
+function together(searches: [Atlas, Query][]): Finds {
+  const most = Math.max(...searches.map(([atlas]) => atlas.size));
+  const into = new Float64Array(most);
+  const each = searches.flatMap(([atlas, query]) =>
+    query.servers.map((server) => into.slice(0, atlas.collect(server, query, into))),
+  );
+  const all = new Float64Array(each.reduce((n, some) => n + some.length, 0));
+  each.reduce((n, some) => (all.set(some, n), n + some.length), 0);
+  return new Finds(searches[0][0].slots, all.sort());
+}
+
+const opens = (volume: Volume, server: number): boolean => volume.tables.servers.some((s) => s.id === server);
+const gives = (volume: Volume, id: number): boolean => (volume.words.get(id)?.held ?? null) !== null;
+
+/** The first of the games, in their order, that has the server and gives the words; -1 for none. */
+export const firstOf = (games: Volume[], server: number, words: Address): number =>
+  games.findIndex((v) => opens(v, server) && words.every((id) => gives(v, id)));
+
+/**
+ * The addresses of all the games, in their order, each as it is in the first that has its server and gives its
+ * words. What one gives the next has too, with its save.
+ */
+export function inAnyGame(atlases: Atlas[], query: Query): Finds {
+  return together(
+    atlases.flatMap((atlas, game): [Atlas, Query][] => {
+      const { volume } = atlas;
+      const ids = volume.tables.words.map((w) => w.id);
+      const without = new Set([...(query.without ?? []), ...ids.filter((id) => !gives(volume, id))]);
+      const before = atlases[game - 1]?.volume;
+      const servers = query.servers.filter((s) => opens(volume, s));
+      const known = servers.filter((s) => before && opens(before, s));
+      const needs = new Set(ids.filter((id) => gives(volume, id) && before && !gives(before, id)));
+      return [
+        [atlas, { ...query, game, without, servers: servers.filter((s) => !known.includes(s)) }],
+        [atlas, { ...query, game, without, servers: known, needs }],
+      ];
+    }),
+  );
 }
 
 const pack = (place: number, foes: number, floors: number, element: number): number =>
