@@ -37,6 +37,13 @@ export const board = css`
   .board > gott-reel { grid-row: 2; --row: clamp(3rem, 7.4vh, 4.6rem); }
   .board > gott-reel[look="match"] { margin-top: 0.8rem; }
   .board > gott-reel[look="treasure"] { --row: clamp(2.2rem, 5vh, 2.9rem); grid-column: 4; }
+  /* With no treasure to list, the answer is read on the one line with the three words. */
+  .board > .none { position: relative; grid-row: 2; grid-column: 4; align-self: center; font-size: var(--word); line-height: 1; }
+  .board > .none::before {
+    content: ""; position: absolute; right: 100%; top: 50%; width: var(--tick); height: 2px; margin: -1px 0.5vw 0 0; background: currentColor;
+  }
+  .bare > gott-reel[look="treasure"] { visibility: hidden; }
+  .bare .term { grid-column: 1 / -1; }
   .foot { grid-row: 3; padding-top: 1rem; }
   /* The sum: a number, why, and the keyword it is from. */
   .terms { grid-row: 3; grid-column: 1 / 4; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 1rem; padding-top: 1rem; min-height: 7.4rem; }
@@ -49,7 +56,8 @@ export const board = css`
   .foot.last { grid-column: 4; grid-row: 3 / 5; padding-left: 1.1rem; }
   .foot.last p { margin-top: 0.7rem; }
   .foot.last .term > * { margin-top: 0; }
-  .below { grid-row: 4; grid-column: 1 / 4; }
+  /* As high with the most rows as with the fewest, so that the reels above stay where they are. */
+  .below { grid-row: 4; grid-column: 1 / 4; min-height: 13.6rem; }
   .facts { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); gap: 0.25rem 0; font-variant-numeric: tabular-nums; }
   .facts dt { opacity: 0.75; }
   .note { max-width: 66ch; margin-top: 0.9rem; font-size: 0.9rem; opacity: 0.8; }
@@ -72,7 +80,11 @@ export const board = css`
     .foot.last { grid-row: 4 / 6; grid-column: 1 / -1; display: contents; font-size: 1rem; }
     .foot.last .term { grid-row: 4; grid-column: 1 / -1; margin-top: 0.3rem; border-top: 2px solid; padding-top: 0.3rem; }
     .foot.last section { grid-row: 6; grid-column: 1 / -1; }
-    .below { grid-row: 7; grid-column: 1 / -1; padding-top: 1.1rem; }
+    .board.bare { grid-template-rows: auto 13.5rem auto auto auto auto auto; }
+    .board.bare > gott-reel[look="treasure"] { margin-top: 0; }
+    .board > .none { grid-row: 4; grid-column: 1 / -1; margin-top: 0.3rem; border-top: 2px solid; padding-top: 0.7rem; font-size: 1.45rem; }
+    .board > .none::before { content: none; }
+    .below { grid-row: 7; grid-column: 1 / -1; min-height: 0; padding-top: 1.1rem; }
     .facts { grid-template-columns: 4.6rem minmax(0, 1fr); }
   }
 `;

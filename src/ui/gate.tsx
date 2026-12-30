@@ -3,7 +3,7 @@ import { LoomRouter, route } from "@toyz/loom/router";
 import { type Address, type Area, type Heard, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
 import { NEWEST, VOLUMES, called, loadGames } from "../state";
 import { flood } from "../tokens";
-import { draws, facts, statue, sum, when } from "./effects";
+import { bare, draws, facts, statue, sum, when } from "./effects";
 import "./field";
 import "./header";
 import { type GottReel, type Rows, lines } from "./reel";
@@ -86,8 +86,11 @@ export class GottGate extends LoomElement {
     const { server, meant } = this.hits(volume);
     const taken = meant.map((w, slot) => (word?.slot === "ABC"[slot] ? word : w));
     if (!taken.some(Boolean)) return;
-    this.w = this.address(volume).map((id, slot) => taken[slot]?.id ?? id).join(".");
-    if (server !== null) this.s = String(server);
+    const words = this.address(volume).map((id, slot) => taken[slot]?.id ?? id) as Address;
+    this.w = words.join(".");
+    // A whole address with no server to it is the story's, if the story has one by it.
+    const on = server ?? (meant.every(Boolean) && meant.length === 3 ? volume.home(words)?.server : null);
+    if (on != null) this.s = String(on);
     this.typed = "";
   }
 
@@ -179,8 +182,9 @@ export class GottGate extends LoomElement {
     const area = volume.area(server, this.live ?? kept)!;
     flood(volume.area(server, kept)!.element);
     const v = this.v === NEWEST ? "" : this.v;
-    const gott = area.statue === "gott";
+    const none = bare(volume, area);
     const about = facts(volume, area);
+    const home = area.story ? null : volume.home(area.words);
     const find = (code: number) => void app.get(LoomRouter).go(to("/find", { v, i: code }));
     return (
       <>
@@ -189,13 +193,13 @@ export class GottGate extends LoomElement {
           volume={tables.volume}
           server={server}
           servers={tables.servers}
-          other={to("/find", { v, i: gott ? tables.statue.first[server][area.element][Math.min(area.place + 2, LAST_PLACE)] : "" })}
+          other={to("/find", { v, i: none ? "" : tables.statue.first[server][area.element][Math.min(area.place + 2, LAST_PLACE)] })}
           called="Start from an item"
           pickVolume={(id: string) => (this.v = id)}
           pickServer={(id: number) => (this.s = String(id))}
           spin={() => this.spin(volume)}
         ></gott-header>
-        <main class="board">
+        <main class={none ? "board bare" : "board"}>
           <gott-field
             class="keywords"
             loom-key="line"
@@ -210,32 +214,41 @@ export class GottGate extends LoomElement {
             loom-key="treasure"
             look="treasure"
             label="The statue's list, from weak to strong"
-            rows={gott ? this.list(volume, area) : lines([])}
+            rows={none ? lines([]) : this.list(volume, area)}
             index={this.set(volume, area) === null ? Math.min(area.place + 2, LAST_PLACE) : 0}
             choose={find}
           ></gott-reel>
+          {none ? (
+            <p class="none" loom-key="none">
+              {none.says}
+            </p>
+          ) : null}
           <div class="terms" loom-key="terms">
-            {gott ? sum(volume, area).map(({ sign, number, why, from }) => term(sign, number, why, from)) : null}
+            {(none ? [none.term] : sum(volume, area)).map(({ sign, number, why, from }) => term(sign, number, why, from))}
           </div>
           <div class="foot last" loom-key="last">
-            {!gott
+            {none
               ? null
-              : this.set(volume, area) === null
-                ? term("=", area.place, draws(area), `the list of ${tables.elements[area.element]}`)
-                : term("=", area.place, "only for what comes with it", "the story has set the rest")}
-            <section>{this.gives(volume, area, find)}</section>
+              : [
+                  this.set(volume, area) === null
+                    ? term("=", area.place, draws(area), `the list of ${tables.elements[area.element]}`)
+                    : term("=", area.place, "only for what comes with it", "the story has set the rest"),
+                  <section>{this.gives(volume, area, find)}</section>,
+                ]}
           </div>
           <div class="below" loom-key="where">
             <dl class="facts">
+              {home ? this.elsewhere(volume, server, home.server) : null}
               <dt>Games</dt>
               <dd>{when(this.#games, server, area.words)}</dd>
               <dt>Area</dt>
               <dd>{about.gate}</dd>
+              {about.locks ? [<dt>Gate</dt>, <dd>{about.locks}</dd>] : null}
               <dt>Field</dt>
               <dd>{about.field}</dd>
-              {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}
-              <dt>Statue</dt>
-              <dd>{statue(area)}.</dd>
+              <dt>Dungeon</dt>
+              <dd>{about.dungeon}</dd>
+              {area.statue === "none" ? null : [<dt>Statue</dt>, <dd>{statue(area)}.</dd>]}
             </dl>
             <p class="note">
               Turn a reel, or click it and type. An unofficial fan tool for the four .hack games on the PlayStation 2, not
@@ -250,9 +263,25 @@ export class GottGate extends LoomElement {
     );
   }
 
+  /** The words are known for a place of the story, and that is on another server. */
+  elsewhere(volume: Volume, here: number, there: number) {
+    const name = (id: number) => {
+      const { symbol, name } = volume.tables.servers.find((s) => s.id === id)!;
+      return `${symbol} ${name}`;
+    };
+    return [
+      <dt>Story</dt>,
+      <dd>
+        The story's area by this name is on{" "}
+        <button class="link" onClick={() => (this.s = String(there))}>
+          {name(there)}
+        </button>
+        . On {name(here)} it is an ordinary one.
+      </dd>,
+    ];
+  }
+
   gives(volume: Volume, area: Area, find: (code: number) => void) {
-    if (area.statue === "zeit") return <p>Chronicling puts a Zeit statue here, a race against the clock with prizes of its own.</p>;
-    if (area.statue === "none") return <p>This area has no Gott statue.</p>;
     const { items } = volume.tables;
     const { extras } = volume.treasure(area);
     const link = (code: number) => (

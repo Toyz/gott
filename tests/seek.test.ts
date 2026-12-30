@@ -70,13 +70,48 @@ describe("what an area is like", () => {
     expect(sizes.size).toBeGreaterThan(3);
   });
 
-  it("says only what is sure of an area of the story", () => {
+  it("tells an area of the story as fully as any other", () => {
+    const own: number[] = [];
+    const bare: number[] = [];
     for (const s of quarantine.tables.stories) {
       const area = quarantine.area(s.server, s.words)!;
-      const { field, dungeon } = facts(quarantine, area);
-      expect(field).toMatch(/^Set by the story/);
-      expect(dungeon !== null).toBe(s.floors !== null);
+      const told = facts(quarantine, area);
+      expect(Object.values(told).join(), `area ${s.area}`).not.toMatch(/undefined|NaN/);
+      expect(told.gate).toMatch(/ An area of the story\.$/);
+      expect(told.dungeon === "None.", `area ${s.area}`).toBe(s.floors === null);
+      if (told.field === "A map of its own, with no portals.") own.push(area.story!.area);
+      else expect(told.field).toContain(`which makes its element ${quarantine.tables.elements[area.element]}`);
+      if (told.field.endsWith(" No portals.")) bare.push(area.story!.area);
+      else if (area.fieldType !== 4 && !s.ownMap && s.area !== 14) expect(told.field).toContain(" 16 portals, ");
     }
+    // Two rows have one address, and the game takes the first.
+    expect(own.sort((a, b) => a - b)).toEqual([13, 15, 16, 43, 66, 66, 91]);
+    // The twenty that begin with Detestable, which have no way down either.
+    expect(bare.sort((a, b) => a - b)).toEqual([28, 39, 40, 41, 42, 53, 54, 55, 56, 57, 78, 79, 80, 81, 82, 109, 110, 111, 112, 113]);
+  });
+
+  it("knows the one server an area of the story is on", () => {
+    const ground = address("Hidden", "Forbidden", "Holy Ground");
+    expect(quarantine.home(ground)?.server).toBe(0);
+    expect([0, 1, 2, 3, 4].map((s) => quarantine.area(s, ground)!.story?.area ?? 0)).toEqual([15, 0, 0, 0, 0]);
+    expect(facts(quarantine, quarantine.area(0, ground)!)).toMatchObject({ field: "A map of its own, with no portals.", dungeon: "None." });
+    expect(quarantine.home(address("Graceful", "Haunted", "Aqua Field"))).toBeNull();
+    for (const s of quarantine.tables.stories) expect(quarantine.home(s.words)?.server).toBe(s.server);
+  });
+
+  it("says what a protected gate takes", () => {
+    const told = (server: number, ...three: [string, string, string]) =>
+      facts(quarantine, quarantine.area(server, address(...three))!);
+    expect(told(0, "Bursting", "Passed Over", "Aqua Field").locks).toBeNull();
+    const taking = quarantine.tables.stories.filter((s) => s.locks);
+    expect(taking.length).toBe(28);
+    for (const s of taking) {
+      const { locks } = facts(quarantine, quarantine.area(s.server, s.words)!);
+      for (const [core, n] of s.locks!) expect(locks).toContain(` ${n} ${core.at(-1)}`);
+    }
+    expect(told(1, "Chosen", "Hopeless", "Nothingness").locks).toBe(
+      "Protected. The first time it takes these Virus Cores: 1\u00a0P, 1\u00a0A, 4\u00a0B, 1\u00a0C.",
+    );
   });
 
   it("has no undefined in it", () => {

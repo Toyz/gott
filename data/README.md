@@ -43,7 +43,10 @@ volume up to this one gives.
 
 `area` is its number, `server` and `words` its address. `treasurePlace` and `enemyPlace` stand in for the
 sum of level and offset; `fieldType`, `weather` and `portalOffset` overrule the words. `floors` are its
-dungeon's, and `statues` the Gott statues in it with the item the story has put there, if it has.
+dungeon's, null where it has none, and `rooms` those on all of them together. `statues` are the Gott statues in
+it with the item the story has put there, if it has. A `portalOffset` of 3 is a field with no portals; any other
+story field has one at each of its sixteen places. `ownMap` is set where the area is a map built by hand and not a
+field made from its numbers. `locks` are the virus cores a protected area's gate takes, each with how many.
 
 ## `check/`
 

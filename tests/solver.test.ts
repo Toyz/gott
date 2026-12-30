@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { draws, facts, sum } from "../src/ui/effects";
+import { bare, draws, facts, sum } from "../src/ui/effects";
 import { type Address, Atlas, type Found, type Tables, Volume, type Word } from "../src/solver";
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
@@ -63,10 +63,30 @@ describe.each(volumes)("%s", (name) => {
   });
 
   it("says the level the gate shows, and does not take the tier for one", () => {
-    for (const [server, words, , , element, , foeLevel] of rows) {
+    for (const [server, words, story, , element, , foeLevel] of rows) {
       const area = volume.area(server, words)!;
-      expect(facts(volume, area).gate).toBe(`Level ${foeLevel}, ${volume.tables.elements[element]}, as the Chaos Gate shows it.`);
+      const shown = `Level ${foeLevel}, ${volume.tables.elements[element]}, as the Chaos Gate shows it.`;
+      expect(facts(volume, area).gate, `${server} ${words}`).toBe(story ? `${shown} An area of the story.` : shown);
       expect(sum(volume, area).some((t) => t.why.includes("level")), `${server} ${words}`).toBe(false);
+    }
+  });
+
+  it("has an answer in the statue's place where there is none, and only there", () => {
+    const zeit: Address = [131, ...rows[0][1].slice(1)] as Address;
+    const areas = [
+      ...rows.map(([server, words]) => volume.area(server, words)!),
+      ...volume.tables.stories.map((s) => volume.area(s.server, s.words)!),
+      ...volume.tables.servers.map((s) => volume.area(s.id, zeit)!),
+    ];
+    for (const area of areas) {
+      const none = bare(volume, area);
+      const at = `${area.server} ${area.words}`;
+      expect(none === null, at).toBe(area.statue === "gott");
+      if (!none) continue;
+      expect(none.says, at).toBe(area.statue === "zeit" ? "A Zeit statue" : "No statue");
+      const floors = area.story ? (area.story.floors ?? 0) : 4;
+      expect([none.term.number, none.term.why.includes("no place")], at).toEqual([floors, floors === 0]);
+      expect(none.term.from, at).toBe(area.story ? (area.story.ownMap ? "a map of its own" : "set by the story") : "Chronicling");
     }
   });
 

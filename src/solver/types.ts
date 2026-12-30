@@ -62,7 +62,14 @@ export interface Story {
   area: number;
   server: number;
   words: Address;
+  /** Of its dungeon; null where it has none. */
   floors: number | null;
+  /** The rooms on all of them together. */
+  rooms?: number;
+  /** Set where it is one of the story's own maps, built by hand, and not a field made from its numbers. */
+  ownMap?: true;
+  /** The virus cores its gate takes before it opens, and how many of each. */
+  locks?: [core: string, count: number][];
   statues: { floor: number; item: number | null }[];
   portalOffset?: number;
   enemyPlace?: number;

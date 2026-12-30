@@ -89,6 +89,11 @@ export class Volume {
     return this.#stories.get(this.#key(server, words)) ?? null;
   }
 
+  /** The story area the words are on the one server it is on, if the volume opens that. Elsewhere they make an ordinary one. */
+  home(words: Address): Story | null {
+    return this.tables.servers.map(({ id }) => this.story(id, words)).find((s) => s) ?? null;
+  }
+
   /** The area three words make on a server, or null for a word that is not in its slot. */
   area(server: number, words: Address): Area | null {
     const three = words.map((id) => this.words.get(id));

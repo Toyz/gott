@@ -41,10 +41,13 @@ The tier is not that level. It only says how far along the lists an area begins,
 the data it is `areaLevel`, the game's own name for it.
 
 A floor of the dungeon has at least the rooms its size gives, and up to four more by chance. Of the field's sixteen
-places 4, 8 or 12 have a portal.
+places 4, 8 or 12 have a portal, and in an area of the story all of them.
 
-An area of the story may have a place, a field or even the item set by hand. With `Chronicling` as the first
-word a Zeit statue stands there instead.
+An area of the story may have a place, a field or even the item set by hand, and its dungeon always is. Seven are
+maps of their own with no portals. The twenty that begin with `Detestable` have neither portals nor a dungeon. Some are
+protected: the gate takes virus cores before it opens the first time, and the page says which.
+
+With `Chronicling` as the first word a Zeit statue stands in the Gott statue's place.
 
 ## The data
 
