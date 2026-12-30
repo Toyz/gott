@@ -376,6 +376,8 @@ export class GottFind extends LoomElement {
         <dl class="facts">
           <dt>Games</dt>
           <dd>{when(this.#games, server, told.words)}</dd>
+          <dt>Area</dt>
+          <dd>{about.gate}</dd>
           <dt>Field</dt>
           <dd>{about.field}</dd>
           {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}

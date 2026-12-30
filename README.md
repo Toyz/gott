@@ -6,8 +6,9 @@ items. This page works that out, both ways:
 
 - **What is in the statue?** The three keywords are reels. Turn one, or type a keyword or a whole address
   (`Λ Bursting Passed Over Aqua Field`), and the list the statue draws from rolls to the five items it can give.
-  Below is the sum that leads there, each number with the keyword it is from, and what the area is like: its
-  field, sky and element, its portals, its floors and rooms, and the level of its foes.
+  Below is the sum that leads there, each number with the keyword it is from, and what the area is like: the
+  level and element the Chaos Gate shows for it, its field and sky, its portals, its floors and rooms, and the
+  level of its foes.
 - **Where is it?** Choose an item by its name or its kind, and the three keywords to enter for it are there, with
   every other area that can give it, the likeliest first, in any of the four games and on any server, or in the
   one you play. Each says which games it can be entered in. Those can be narrowed to a keyword, to fewer floors or
@@ -21,17 +22,23 @@ Everything is computed in the browser. There is no server.
 
 1. The three words are a number, and that number is the seed of the area. The same words are always the same
    area.
-2. The seed gives the area its level (1 to 5), its treasure offset (-9 to +10), its dungeon's size, its field
+2. The seed gives the area its tier (1 to 5), its treasure offset and its foe offset (-9 to +10 each), its dungeon's size, its field
    and its weather. A word that sets one of these overrules the seed. Where two do, the one of higher
    priority counts.
 3. Field and weather make the element. Each server has a list of 130 items for each element, from weak to
    strong.
 4. The statue draws one of five neighbours in that list, all as likely, from this place on:
 
-   `25 x (area level - 1) + 10 + treasure offset + floors of the dungeon`
+   `25 x (tier - 1) + 10 + treasure offset + floors of the dungeon`
 
    Past the end of the list every draw is the last item.
 5. Two smaller items come with it, drawn from the same place in a list the server has for all elements.
+6. The foes are found the same way, three neighbours of the server's list of foes for the element, from
+   `25 x (tier - 1) + 10 + foe offset` on, and in the dungeon one further for each floor. The level the Chaos
+   Gate shows is that of the strongest of the field's three.
+
+The tier is not that level. It only says how far along the lists an area begins, and the game never shows it. In
+the data it is `areaLevel`, the game's own name for it.
 
 A floor of the dungeon has at least the rooms its size gives, and up to four more by chance. Of the field's sixteen
 places 4, 8 or 12 have a portal.

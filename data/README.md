@@ -31,7 +31,7 @@ An item's code is its category times 65,536 plus its row.
 | `fieldType` | 0 to 10 |
 | `weather` | 0 to 9 |
 | `dungeonSize` | 1 to 10 |
-| `areaLevel` | 1 to 5 |
+| `areaLevel` | 1 to 5: how far along the lists of foes and treasure the area begins, 25 places for each. Not the level the Chaos Gate shows, which is in `foeLevels` |
 | `treasureOffset`, `enemyOffset` | -10 to 10 |
 | `ground`, `objects`, `portalOffset` | 0 to 2 |
 

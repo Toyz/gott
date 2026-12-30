@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { draws, sum } from "../src/ui/effects";
+import { draws, facts, sum } from "../src/ui/effects";
 import { type Address, Atlas, type Found, type Tables, Volume, type Word } from "../src/solver";
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
@@ -59,6 +59,14 @@ describe.each(volumes)("%s", (name) => {
       const area = volume.area(server, words)!;
       const all = sum(volume, area).reduce((n, t) => (t.sign === "−" ? n - t.number : n + t.number), 0);
       expect(all, `${server} ${words}`).toBe(area.place);
+    }
+  });
+
+  it("says the level the gate shows, and does not take the tier for one", () => {
+    for (const [server, words, , , element, , foeLevel] of rows) {
+      const area = volume.area(server, words)!;
+      expect(facts(volume, area).gate).toBe(`Level ${foeLevel}, ${volume.tables.elements[element]}, as the Chaos Gate shows it.`);
+      expect(sum(volume, area).some((t) => t.why.includes("level")), `${server} ${words}`).toBe(false);
     }
   });
 

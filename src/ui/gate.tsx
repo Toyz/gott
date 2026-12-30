@@ -229,6 +229,8 @@ export class GottGate extends LoomElement {
             <dl class="facts">
               <dt>Games</dt>
               <dd>{when(this.#games, server, area.words)}</dd>
+              <dt>Area</dt>
+              <dd>{about.gate}</dd>
               <dt>Field</dt>
               <dd>{about.field}</dd>
               {about.dungeon ? [<dt>Dungeon</dt>, <dd>{about.dungeon}</dd>] : null}

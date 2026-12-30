@@ -31,18 +31,21 @@ export function rooms(volume: Volume, area: Area): [least: number, most: number]
   return [least, Math.min(least + 4, 14)];
 }
 
-/** What an area is like: its field, and its dungeon where that is known. */
-export function facts(volume: Volume, area: Area): { field: string; dungeon: string | null } {
+/** What an area is like: as the gate has it, its field, and its dungeon where that is known. */
+export function facts(volume: Volume, area: Area): { gate: string; field: string; dungeon: string | null } {
   const { story, fieldType, weather } = area;
+  const element = volume.tables.elements[area.element];
+  const gate = `Level ${area.foeLevel}, ${element}, as the Chaos Gate shows it.`;
   const dungeon = (rooms: string) => `${floors(area.floors)}, ${rooms}foes up to level ${area.foeLevelBelow}.`;
   // Some of the story's fields are maps of their own, and the tables do not say which.
-  if (story) return { field: `Set by the story, foes up to level ${area.foeLevel}.`, dungeon: story.floors ? dungeon("") : null };
+  if (story) return { gate, field: `Set by the story, foes up to level ${area.foeLevel}.`, dungeon: story.floors ? dungeon("") : null };
   const sky = (fieldType === 5 || fieldType === 6 ? SNOWY : SKIES)[weather];
   // Of a field's sixteen places so many have a portal; at the others the foes stand in the open.
   const portals = fieldType === LAKE ? "Foes" : `${[4, 8, 12][area.portalOffset]} portals, foes`;
   const [least, most] = rooms(volume, area)!;
   return {
-    field: `${FIELDS[fieldType]}, ${sky}, which makes its element ${volume.tables.elements[area.element]}. ${portals} up to level ${area.foeLevel}.`,
+    gate,
+    field: `${FIELDS[fieldType]}, ${sky}, which makes its element ${element}. ${portals} up to level ${area.foeLevel}.`,
     dungeon: dungeon(`${least} to ${most} rooms on ${area.floors === 1 ? "it" : "each"}, `),
   };
 }
@@ -90,10 +93,11 @@ export function sum(volume: Volume, area: Area): Term[] {
   const by = (key: keyof Attributes) => setBy(volume, area.words, key)?.text ?? "all three together";
   const perFloor = (from: string) => term(area.floors, "1 for each floor", from);
   if (area.story) return [{ ...term(area.place - area.floors, "set by the story"), sign: "" }, perFloor("")];
-  const levels = area.areaLevel - 1;
+  // Not the level the gate shows, which is of the foes: a step along the lists, never seen in the game.
+  const steps = area.areaLevel - 1;
   return [
     { ...term(10, "to begin with"), sign: "" },
-    term(25 * levels, `${levels} × 25, area level ${area.areaLevel}`, by("areaLevel")),
+    term(25 * steps, `${steps} × 25, tier ${area.areaLevel} of 5`, by("areaLevel")),
     term(area.treasureOffset, "for its treasure", by("treasureOffset")),
     perFloor(by("dungeonSize")),
   ];
