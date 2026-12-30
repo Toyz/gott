@@ -107,7 +107,7 @@ describe("what an area is like", () => {
     expect(taking.length).toBe(28);
     for (const s of taking) {
       const { locks } = facts(quarantine, quarantine.area(s.server, s.words)!);
-      for (const [core, n] of s.locks!) expect(locks).toContain(` ${n} ${core.at(-1)}`);
+      for (const [core, n] of s.locks!) expect(locks).toContain(` ${n}\u00a0${core.at(-1)}`);
     }
     expect(told(1, "Chosen", "Hopeless", "Nothingness").locks).toBe(
       "Protected. The first time it takes these Virus Cores: 1\u00a0P, 1\u00a0A, 4\u00a0B, 1\u00a0C.",
