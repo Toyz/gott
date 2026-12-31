@@ -1,13 +1,14 @@
 import { LoomElement, app, component, css, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
-import { Finds, type Found, type Server, type Volume, type Word, answers, inAnyGame, plain, wordsWith } from "../solver";
+import { Finds, type Found, type Server, type Source, type Volume, type Word, answers, inAnyGame, plain, wordsWith } from "../solver";
 import { NEWEST, VOLUMES, atlasOf, called, cross, crossed, loadGames, without } from "../state";
 import { flood } from "../tokens";
-import { facts, floors, statue, when } from "./effects";
+import { SAYS, and, facts, floors, spot, statue, when } from "./effects";
 import "./field";
 import { ANY, ANY_GAME } from "./header";
 import { type GottReel, type Line, type Rows, lines } from "./reel";
-import { base, board, kindOf, links, to } from "./shared";
+import { base, board, choices, kindOf, links, to } from "./shared";
+import { DRAINS, SOURCES, heard, kind, sourcesOf, spelt } from "./sources";
 
 const look = css`
   /* First what is looked for, then where it is; over each list what narrows it. */
@@ -16,11 +17,7 @@ const look = css`
   .pick > *, .answer > * { flex: none; }
   .pick > gott-reel, .answer > gott-reel { flex: 1; min-height: 0; --row: clamp(2.1rem, 4.6vh, 2.7rem); margin-top: 0.6rem; }
   .kinds { display: grid; gap: 0.15rem; margin-top: 0.9rem; font-size: 0.95rem; }
-  .kinds div { display: flex; flex-wrap: wrap; gap: 0.1rem 0.95rem; }
-  .kinds button { opacity: 0.68; border-bottom: 2px solid transparent; }
-  .kinds button:hover { opacity: 1; }
-  .kinds button[aria-pressed="true"] { opacity: 1; border-color: currentColor; }
-  .kinds button:focus-visible { opacity: 1; border-bottom-style: dotted; border-color: currentColor; }
+  .from { margin-bottom: 0.7rem; }
 
   .lead { font-size: 1.3rem; line-height: 2.8rem; }
   .enter { margin: 0.1rem 0 0.9rem; font-size: var(--word); line-height: 1.25; white-space: nowrap; }
@@ -66,24 +63,33 @@ const NONE = new Finds([[], [], []], new Float64Array());
 /** More than anybody turns through. */
 const MOST = 100_000;
 
-/** How often a statue has it: "1 in 5", or in a hundred where the other two items can be it as well. */
-function odds(chance: number): string {
-  const fifths = Math.round(chance * 5);
-  if (Math.abs(chance * 5 - fifths) > 1e-9) return `${Math.round(100 * chance)} in 100`;
-  return fifths === 5 ? "always" : `${fifths} in 5`;
+/** How often a draw is it: "1 in 5", of foes "1 foe in 3", or in a hundred where a statue's other two items can be it as well. */
+function odds(chance: number, from: Source): string {
+  const of = from === "foes" ? 3 : 5;
+  const n = Math.round(chance * of);
+  if (from === "foes") return n === of ? "every foe" : `${n} ${n === 1 ? "foe" : "foes"} in ${of}`;
+  if (Math.abs(chance * of - n) > 1e-9) return `${Math.round(100 * chance)} in 100`;
+  return n === of ? "always" : `${n} in ${of}`;
 }
 
-const group = (f: Found) => `${odds(f.chance)}, ${floors(f.floors)}, foes up to ${f.foeLevel}`;
+/** What the areas have in common that stand together in the list. */
+function group(f: Found, from: Source, area: { fieldType: number }): string {
+  const foes = `foes up to ${f.foeLevel}`;
+  if (from === "statue") return `${odds(f.chance, from)}, ${floors(f.floor)}, ${foes}`;
+  return `${from === "food" ? "" : `${odds(f.chance, from)} `}${spot(area, f.floor)}, ${foes}`;
+}
 const same = (a: Found, b: Found | null) => a.server === b?.server && a.words.join() === b.words.join();
 
-/** The addresses that can give an item. */
+/** The addresses that can give an item, or have a foe. */
 @route("/find")
 @component("gott-find")
-@styles(base, links, board, look)
+@styles(base, links, choices, board, look)
 export class GottFind extends LoomElement {
   @prop({ query: "v", sync: true }) accessor v = ANY_GAME;
   @prop({ query: "s", sync: true }) accessor s = "";
   @prop({ query: "i", sync: { history: "push" } }) accessor i = "";
+  /** What it is to be from, where it can be from more than one thing. */
+  @prop({ query: "from", sync: true }) accessor from = "";
   @prop({ query: "floors", sync: true }) accessor floors = FLOORS;
   @prop({ query: "foes", sync: { debounce: 200 } }) accessor foes = FOES;
   /** The game that is chosen; for any the last, which has all that the others have. */
@@ -130,20 +136,24 @@ export class GottFind extends LoomElement {
 
   @watch("s")
   @watch("i")
+  @watch("from")
   @watch("floors")
   @watch("foes")
   search() {
     const volume = this.volume;
     if (!volume) return;
     const { game } = this;
+    const wanted = this.wanted;
     const query = {
+      from: this.source(volume),
       servers: this.servers(volume),
-      items: new Set([Number(this.i)]),
+      items: new Set(wanted === null || wanted < 0 ? [] : [wanted]),
+      foes: new Set(wanted === null || wanted >= 0 ? [] : [-1 - wanted]),
       without: without(volume, this.whose),
-      maxFloors: Number(this.floors),
-      maxFoeLevel: Number(this.foes),
+      maxFloor: Number(this.floors) < FLOORS ? Number(this.floors) : Infinity,
+      maxFoeLevel: Number(this.foes) < FOES ? Number(this.foes) : Infinity,
     };
-    if (!this.i || !query.servers.length) this.#all = NONE;
+    if (wanted === null || !query.servers.length) this.#all = NONE;
     else if (game < 0) this.#all = inAnyGame(this.#games.map(atlasOf), query);
     else this.#all = atlasOf(volume).find({ ...query, game });
     this.narrow();
@@ -181,29 +191,50 @@ export class GottFind extends LoomElement {
     return asked === ANY ? this.having(volume).map((s) => s.id) : [asked];
   }
 
-  having(volume: Volume): Server[] {
-    return volume.tables.servers.filter((s) => this.lists(volume, s.id).length);
+  /** The servers that have it, from what it is asked to be from. */
+  having(volume: Volume, from = this.source(volume)): Server[] {
+    const all = sourcesOf(atlasOf(volume));
+    const { wanted } = this;
+    return wanted === null ? [] : volume.tables.servers.filter((s) => all.get(s.id)!.get(from)!.has(wanted));
   }
 
-  /** The lists of a server that have the item: elements, and -1 for the extras. */
-  lists(volume: Volume, server: number): number[] {
-    const { first, extras } = volume.tables.statue;
-    const item = Number(this.i);
-    const lists = first[server].flatMap((list, element) => (list.includes(item) ? [element] : []));
-    return extras[server].includes(item) ? [...lists, -1] : lists;
+  /** What is looked for: an item by its code, a foe as less than 0. */
+  get wanted(): number | null {
+    return heard(this.i);
   }
 
-  /** What the volume's servers give, by kind, the strongest last. */
+  /** What it can be from. */
+  sources(volume: Volume): Source[] {
+    const asked = this.asked(volume);
+    const from = (servers: (from: Source) => Server[]) => SOURCES.filter((source) => servers(source).length);
+    const here = from((source) => this.having(volume, source).filter((s) => asked === ANY || s.id === asked));
+    return here.length ? here : from((source) => this.having(volume, source));
+  }
+
+  /** What it is from now: what was asked for, or the first it can be from. */
+  source(volume: Volume): Source {
+    const all = this.sources(volume);
+    return all.find((source) => source === this.from) ?? all[0] ?? "statue";
+  }
+
+  /** What the volume's servers give, by kind, the strongest last, and after it their foes. */
   given(volume: Volume): Line[] {
-    const { statue, servers, items } = volume.tables;
-    const codes = [...new Set(servers.flatMap(({ id }) => [...statue.first[id].flat(), ...statue.extras[id]]))].filter((c) => items[c]);
+    const { items, foes } = volume.tables;
+    const lines = new Set([...sourcesOf(atlasOf(volume)).values()].flatMap((sources) => [...sources.values()].flatMap((all) => [...all])));
+    const codes = [...lines].filter((line) => line >= 0 && items[line]);
+    const met = [...lines].filter((line) => line < 0).map((line) => ({ line, foe: foes[-1 - line] }));
     // The upper half of a code is the kind.
-    const order = (a: number, b: number) => (a >> 16) - (b >> 16) || a - b;
-    return codes.sort(order).map((code) => ({
-      id: code,
-      lit: String(code) === this.i,
-      text: [items[code].name, kindOf(items[code])],
-    }));
+    codes.sort((a, b) => (a >> 16) - (b >> 16) || a - b);
+    met.sort((a, b) => a.foe.level - b.foe.level || a.foe.name.localeCompare(b.foe.name));
+    const row = (id: number, ...text: string[]): Line => ({ id, lit: spelt(id) === this.i, text });
+    return [
+      ...codes.map((code) => row(code, items[code].name, items[code].weight === null ? this.kindOf(volume, code) : kindOf(items[code]))),
+      ...met.map(({ line, foe }) => row(line, foe.name, `level ${foe.level}`)),
+    ];
+  }
+
+  kindOf(volume: Volume, line: number): string {
+    return line < 0 ? "Foes" : kind(volume.tables, line, volume.tables.items[line]);
   }
 
   /** Of those the ones of the kind, with all that is typed in the name or the kind. */
@@ -212,7 +243,7 @@ export class GottFind extends LoomElement {
     const parts = sought.split(" ").filter(Boolean);
     const listed = this.given(volume).filter(
       ({ id, text }) =>
-        (!this.kind || volume.tables.items[id].kind === this.kind) && parts.every((part) => answers(text.join(" "), part) >= 0),
+        (!this.kind || this.kindOf(volume, id) === this.kind) && parts.every((part) => answers(text.join(" "), part) >= 0),
     );
     if (!sought) return listed;
     // A name that begins with it goes before one that has it somewhere, and that before a kind.
@@ -225,11 +256,12 @@ export class GottFind extends LoomElement {
     this.sought = sought;
     this.kind = kind;
     const listed = this.listed(volume);
-    if (listed.length && (sought || kind) && !listed.some((l) => l.lit)) this.i = String(listed[0].id);
+    if (listed.length && (sought || kind) && !listed.some((l) => l.lit)) this.i = spelt(listed[0].id);
   }
 
   areas(volume: Volume): Rows {
     const asked = this.asked(volume);
+    const from = this.source(volume);
     return {
       length: this.#rows.length,
       line: (i) => {
@@ -238,7 +270,7 @@ export class GottFind extends LoomElement {
           const f = this.found.at(-1 - n);
           const { name, symbol } = volume.tables.servers.find((s) => s.id === f.server)!;
           const where = [...(this.game < 0 ? [VOLUMES[f.game].name] : []), ...(asked === ANY ? [`${symbol} ${name}`] : [])];
-          return { id: -1, head: true, text: [[...where, group(f)].join(", ")] };
+          return { id: -1, head: true, text: [[...where, group(f, from, this.#games[f.game].area(f.server, f.words)!)].join(", ")] };
         }
         const { words } = this.found.at(n);
         const lit = same(this.found.at(n), this.told);
@@ -256,14 +288,15 @@ export class GottFind extends LoomElement {
     const { tables } = volume;
     const given = this.given(volume);
     const listed = this.listed(volume);
-    const item = tables.items[Number(this.i)];
+    const { wanted } = this;
+    const name = wanted === null ? null : (wanted < 0 ? tables.foes[-1 - wanted] : tables.items[wanted])?.name;
     const v = this.game < 0 || this.v === NEWEST ? "" : this.v;
     const { told } = this;
     if (told) flood(this.#games[told.game].area(told.server, told.words)!.element);
     return (
       <>
         <gott-header
-          asks={item ? `Where is ${item.name}?` : "Where is it?"}
+          asks={name ? `Where is ${name}?` : "Where is it?"}
           volume={this.whose}
           any={true}
           server={this.asked(volume)}
@@ -274,10 +307,10 @@ export class GottFind extends LoomElement {
           pickServer={(id: number) => (this.s = id === ANY ? "" : String(id))}
         ></gott-header>
         <main>
-          <section class="pick" aria-label="Item">
+          <section class="pick" aria-label="Item or foe">
             <gott-field
               class="items"
-              label="Find an item"
+              label="Find an item or a foe"
               text={this.sought}
               typed={(text: string) => this.sift(volume, text, this.kind)}
               down={() => this.shadowRoot!.querySelector<GottReel>(".pick gott-reel")?.focus()}
@@ -287,15 +320,15 @@ export class GottFind extends LoomElement {
               <gott-reel
                 loom-key={`items${tables.volume}`}
                 look="item"
-                label="Item"
+                label="Item or foe"
                 rows={lines(listed)}
                 high={Boolean(this.sought || this.kind)}
                 index={Math.max(listed.findIndex((l) => l.lit), 0)}
-                rest={(code: number) => (this.i || code !== given[0].id ? (this.i = String(code)) : null)}
-                choose={(code: number) => (this.i = String(code))}
+                rest={(line: number) => (this.i || line !== given[0].id ? (this.i = spelt(line)) : null)}
+                choose={(line: number) => (this.i = spelt(line))}
               ></gott-reel>
             ) : (
-              <p class="nothing">{this.game < 0 ? "No statue of the four games has such an item." : `${called(this.v)} has no such item in its statues.`}</p>
+              <p class="nothing">{this.game < 0 ? "None of the four games has that in an area." : `${called(this.v)} has nothing of the kind in its areas.`}</p>
             )}
           </section>
           <section class="answer" aria-label="Keywords">
@@ -306,9 +339,9 @@ export class GottFind extends LoomElement {
     );
   }
 
-  /** All, the weapons, the armour, and what is left. */
+  /** All, the weapons, the armour, and what is left, with the foes at its end. */
   kinds(volume: Volume, given: Line[]) {
-    const all = [...new Set(given.map((l) => volume.tables.items[l.id].kind))];
+    const all = [...new Set(given.map((l) => this.kindOf(volume, l.id)))];
     const group = (kind: string) => {
       const at = GROUPS.findIndex((ends) => ends.some((end) => kind.endsWith(end)));
       return at < 0 ? GROUPS.length : at;
@@ -321,7 +354,7 @@ export class GottFind extends LoomElement {
     return (
       <div class="kinds" role="group" aria-label="Kind of item">
         {[0, 1, 2].map((n) => (
-          <div>
+          <div class="choose">
             {n ? null : button("", "All")}
             {all
               .filter((kind) => group(kind) === n)
@@ -358,13 +391,24 @@ export class GottFind extends LoomElement {
     const others =
       more > 0 ? `Or one of ${more.toLocaleString("en")} more` : more < 0 ? "None of the others has that keyword" : "No other area";
     const out = crossed.value[this.whose]?.length ?? 0;
-    const chance = odds(told.chance);
-    // A few names were put right from one game to the next.
-    const [theirs, ours] = [tables, this.volume!.tables].map((t) => t.items[Number(this.i)]?.name);
+    const from = this.source(this.volume!);
+    const sources = this.sources(this.volume!);
+    const l = from === "statue" || from === "food" ? "" : from;
     const open = () =>
-      void app.get(LoomRouter).go(to("/", { v: tables.volume === NEWEST ? "" : tables.volume, s: server, w: told.words.join(".") }));
+      void app
+        .get(LoomRouter)
+        .go(to("/", { v: tables.volume === NEWEST ? "" : tables.volume, s: server, w: told.words.join("."), l, f: l ? told.floor : "" }));
     return (
       <>
+        {sources.length > 1 ? (
+          <div class="choose from" role="group" aria-label="What it is from" loom-key="from">
+            {sources.map((source) => (
+              <button aria-pressed={String(source === from)} onClick={() => (this.from = source)}>
+                {SAYS[source]}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <p class="lead">
           In {called(tables.volume)}, enter these three keywords at the Chaos Gate of {symbol} {name}
         </p>
@@ -383,12 +427,11 @@ export class GottFind extends LoomElement {
           <dd>{about.field}</dd>
           <dt>Dungeon</dt>
           <dd>{about.dungeon}</dd>
-          <dt>Statue</dt>
+          <dt>{from === "food" ? "Food" : SAYS[from].split(" ")[0]}</dt>
           <dd>
-            {statue(area)}
-            {theirs === ours ? "" : `, where it is called ${theirs}`}, {chance === "always" ? "which always has it" : `${chance} to have it`}.{" "}
+            {this.there(volume, told, from)}{" "}
             <button class="link" onClick={open}>
-              See the sum, and what else it can have
+              {l || from === "statue" ? "See the sum, and what else there is" : "See the area"}
             </button>
           </dd>
         </dl>
@@ -403,7 +446,9 @@ export class GottFind extends LoomElement {
         </div>
         <div class="three limits">
           {this.line("With the keyword")}
-          {this.step(Number(this.floors), FLOORS, 1, 1, (n) => (n ? `up to ${floors(n)}` : "any floors"), (n) => (this.floors = n))}
+          {from === "statue"
+            ? this.step(Number(this.floors), FLOORS, 1, 1, (n) => (n === null ? "any floors" : `up to ${floors(n)}`), (n) => (this.floors = n))
+            : this.step(Number(this.floors), FLOORS, 1, 0, (n) => (n === null ? "any floor" : n ? `down to floor ${n}` : "above ground"), (n) => (this.floors = n))}
           {this.step(Number(this.foes), FOES, 10, 10, (n) => (n ? `foes up to ${n}` : "foes of any level"), (n) => (this.foes = n))}
         </div>
         {this.found.length ? (
@@ -417,6 +462,33 @@ export class GottFind extends LoomElement {
         ) : null}
       </>
     );
+  }
+
+  /** Where in the area it is, and how likely. */
+  there(volume: Volume, told: Found, from: Source): string {
+    const { tables } = volume;
+    const area = volume.area(told.server, told.words)!;
+    const wanted = this.wanted!;
+    const chance = odds(told.chance, from);
+    const place = spot(area, told.floor);
+    const where = place[0].toUpperCase() + place.slice(1);
+    // A few names were put right from one game to the next.
+    const name = ({ items, foes }: typeof tables) => (wanted < 0 ? foes[-1 - wanted] : items[wanted])?.name;
+    const theirs = name(tables) === name(this.volume!.tables) ? "" : `, where it is called ${name(tables)}`;
+    if (from === "statue") return `${statue(area)}${theirs}, ${chance === "always" ? "which always has it" : `${chance} to have it`}.`;
+    if (from === "food") return `${where}${told.floor ? " and all others, in 1 of 5 box places" : area.fieldType === 4 ? ", in 3 of 10 box places" : ""}${theirs}.`;
+    if (from === "breakables") return `${where}${theirs}, ${chance === "always" ? "in each" : chance} of those that hold something.`;
+    if (from !== "foes") return `${where}${theirs}, ${chance === "always" ? "every one has it" : `${chance} to have it`}.`;
+    const foes = [...new Set(volume.foes(area, told.floor))].map((id) => ({ id, ...tables.foes[id] }));
+    if (wanted < 0) return `${where}${theirs}, ${chance}.`;
+    // Those that give it as often are told of together.
+    const shares = new Map<number, string[]>();
+    for (const { name, level, drains } of foes) {
+      const of = DRAINS.reduce((n, share, i) => (drains[i] === wanted ? n + share : n), 0);
+      if (of) shares.set(of, [...(shares.get(of) ?? []), `${name} (level ${level})`]);
+    }
+    const drained = [...shares].sort(([a], [b]) => b - a).map(([of, names]) => `${of} of 100 Data Drains of ${and(names, "or")}`);
+    return `${where}${theirs}, ${drained.join(", and ")}.`;
   }
 
   /** A limit that goes up and down, and is none at its top. */
@@ -443,7 +515,7 @@ export class GottFind extends LoomElement {
   }
 
   nothing(volume: Volume) {
-    if (!this.i) return "Choose an item to see which keywords lead to it.";
+    if (this.wanted === null) return "Choose an item or a foe to see which keywords lead to it.";
     const having = this.having(volume);
     if (!having.length) {
       return (

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Address, Atlas, type Found, type Tables, Volume, firstOf, inAnyGame } from "../src/solver";
+import { type Address, Atlas, type Found, type Source, type Tables, Volume, firstOf, inAnyGame } from "../src/solver";
 import { when } from "../src/ui/effects";
 import { VOLUMES } from "../src/volumes";
 
@@ -23,19 +23,28 @@ describe("the four games", () => {
     }
   });
 
-  it.each(["Fire Helm", "Tiger King", "Steel Blades", "Spark Blades", "Bloody Lance"])("have each area of the %s once, in its first game", (name) => {
+  it.each<[string, Source]>([
+    ["Fire Helm", "statue"],
+    ["Tiger King", "statue"],
+    ["Steel Blades", "statue"],
+    ["Spark Blades", "statue"],
+    ["Bloody Lance", "statue"],
+    ["Raccoon Earcap", "trapped"],
+    ["Piney Apple", "food"],
+  ])("have each area of the %s once, in its first game: %s", (name, from) => {
     const items = new Set([code(name)]);
-    const any = [...inAnyGame(atlases, { servers, items })];
-    const all = [...atlases[3].find({ servers, items, without: never(last) })];
+    const any = [...inAnyGame(atlases, { from, servers, items })];
+    const all = [...atlases[3].find({ from, servers, items, without: never(last) })];
     expect(any.length).toBeGreaterThan(0);
     expect(any.map(key).sort()).toEqual(all.map(key).sort());
     for (const f of any.filter((_, i) => i % 97 === 0 || i < 300)) {
       expect(f.game, key(f)).toBe(firstOf(games, f.server, f.words));
       // As it is in that game, whose foes are not always the last one's.
       const area = games[f.game].area(f.server, f.words)!;
-      expect([f.floors, f.foeLevel], key(f)).toEqual([area.floors, area.foeLevelBelow]);
+      expect(f.foeLevel, key(f)).toBe(games[f.game].strongest(area, f.floor));
+      if (from === "statue") expect(f.floor, key(f)).toBe(area.floors);
     }
-    const order = (f: Found) => [-f.chance, f.game, f.floors, f.foeLevel, f.server];
+    const order = (f: Found) => [-f.chance, f.game, f.floor, f.foeLevel, f.server];
     for (let i = 1; i < any.length; i++) {
       const [a, b] = [order(any[i - 1]), order(any[i])];
       const at = a.findIndex((n, k) => Math.abs(n - b[k]) > 1e-12);
@@ -45,7 +54,7 @@ describe("the four games", () => {
 
   it("does without crossed out words in any of them", () => {
     const gone = new Set([last.tables.words[0].id]);
-    const some = [...inAnyGame(atlases, { servers, items: new Set([code("Fire Helm")]), without: gone })];
+    const some = [...inAnyGame(atlases, { from: "statue", servers, items: new Set([code("Fire Helm")]), without: gone })];
     expect(some.length).toBeGreaterThan(0);
     expect(some.some((f) => f.words.some((id) => gone.has(id)))).toBe(false);
   });

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type Address, type Tables, Volume, type Word, answers, hear, plain, wordsWith } from "../src/solver";
-import { facts, rooms, statue } from "../src/ui/effects";
+import { SHOWN, against, facts, fieldPortals, statue, sum, told, when } from "../src/ui/effects";
 
 const load = (v: string) => new Volume(JSON.parse(readFileSync(new URL(`../data/${v}.json`, import.meta.url), "utf8")) as Tables);
 const quarantine = load("quarantine");
@@ -56,16 +56,19 @@ describe("searching", () => {
 });
 
 describe("what an area is like", () => {
-  it("has the rooms the dungeon's size gives", () => {
+  it("has the floors the dungeon's size gives, and rooms enough on each", () => {
     const { words } = quarantine.tables;
     const sizes = new Set<string>();
     for (const c of words.filter((w) => w.slot === "C")) {
       const area = quarantine.area(4, [words[0].id, words.find((w) => w.slot === "B")!.id, c.id])!;
       if (area.story) continue;
-      const [least, most] = rooms(quarantine, area)!;
-      expect(quarantine.tables.dungeonSizes[area.dungeonSize]).toEqual([area.floors, least]);
-      expect(most).toBe(least === 11 ? 14 : least + 4);
-      sizes.add(`${area.floors}/${least}`);
+      const dungeon = quarantine.dungeon(area);
+      const [floors, least] = quarantine.tables.dungeonSizes[area.dungeonSize];
+      expect([dungeon.length, area.floors]).toEqual([floors, floors]);
+      const all = dungeon.reduce((n, floor) => n + floor.length, 0);
+      expect(facts(quarantine, area).dungeon).toContain(`, ${all} rooms in all, `);
+      for (const floor of dungeon) expect(told(floor)[0]).toBe(`${floor.length} rooms`);
+      sizes.add(`${floors}/${least}`);
     }
     expect(sizes.size).toBeGreaterThan(3);
   });
@@ -120,10 +123,56 @@ describe("what an area is like", () => {
     for (const a of slot("A")) {
       for (const c of slot("C")) {
         const area = quarantine.area(1, [a.id, slot("B")[a.id % 100].id, c.id])!;
-        const { field, dungeon } = facts(quarantine, area);
-        expect([field, dungeon, statue(area)].join()).not.toMatch(/undefined|NaN/);
+        const all = [...Object.values(facts(quarantine, area)), statue(area), when([quarantine], 1, area.words)];
+        for (const shown of SHOWN) all.push(...sum(quarantine, area, shown, area.floors).flatMap((t) => [t.why, t.from, `${t.number}`]));
+        expect(all.join()).not.toMatch(/undefined|NaN/);
       }
     }
+  });
+
+  it("has the element's weapons beside those of the Twin Blade", () => {
+    const { words, elements } = quarantine.tables;
+    const slot = (s: string) => words.filter((w) => w.slot === s);
+    const classes: Record<string, string> = {
+      Earth: "Heavy Blade", Water: "Blademaster", Fire: "Heavy Blade", Wood: "Heavy Axe", Thunder: "Long Arm", Darkness: "Wavemaster",
+    };
+    const seen = new Set<string>();
+    for (const c of slot("C")) {
+      for (const server of [0, 1, 2]) {
+        const area = quarantine.area(server, [slot("A")[1].id, slot("B")[c.id % 100].id, c.id])!;
+        if (area.story) continue;
+        const element = elements[area.element];
+        expect(facts(quarantine, area).weapons, `${element} on ${server}`).toMatch(new RegExp(`^Twin Blade and ${classes[element]}(,| in the statue)`));
+        seen.add(element);
+      }
+    }
+    expect(seen.size).toBe(6);
+  });
+
+  it("knows where a spring is, and what it does by its sky", () => {
+    const { words, springs } = quarantine.tables;
+    expect(springs).toEqual([2, 3, 8, 9, 10]);
+    for (const c of words.filter((w) => w.slot === "C")) {
+      const area = quarantine.area(0, [words[0].id, words.find((w) => w.slot === "B")!.id, c.id])!;
+      const { spring } = facts(quarantine, area);
+      expect(spring !== null, `${area.words}`).toBe([4, ...springs].includes(area.fieldType) && !area.story?.ownMap);
+      if (spring && area.weather >= 4) expect(spring).toContain("Armour comes back two steps better");
+      if (spring && area.weather === 0) expect(spring).toContain("A weapon comes back two steps better");
+    }
+  });
+
+  it("draws as many portals as it tells of", () => {
+    for (const { server, words } of quarantine.tables.stories) {
+      const area = quarantine.area(server, words)!;
+      const [, says] = /(\d+) portals, /.exec(facts(quarantine, area).field) ?? [];
+      expect(fieldPortals(area), `${words}`).toBe(Number(says ?? 0));
+    }
+  });
+
+  it("names what a foe is weak to", () => {
+    expect(against(quarantine, [1, 1, 1, 1, 1, 1])).toBe("weak to no element");
+    const { elements } = quarantine.tables;
+    expect(against(quarantine, [3, 1, 2, 2, 2, 5])).toBe(`weak to ${elements[1]}, strong against ${elements[5]}`);
   });
 
   it("puts the statue on the last floor", () => {

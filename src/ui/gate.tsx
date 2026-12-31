@@ -1,13 +1,16 @@
 import { LoomElement, app, component, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
-import { type Address, type Area, type Heard, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
+import { type Address, type Area, type Floor, type Heard, LAKE, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
 import { NEWEST, VOLUMES, called, loadGames } from "../state";
 import { flood } from "../tokens";
-import { bare, draws, facts, statue, sum, when } from "./effects";
+import { SAYS, SHOWN, type Shown, against, bare, draws, facts, fieldPortals, has, placeOf, statue, sum, told, when } from "./effects";
 import "./field";
 import "./header";
+import "./plan";
+import type { Sight } from "./plan";
 import { type GottReel, type Rows, lines } from "./reel";
-import { base, board, kindOf, links, to } from "./shared";
+import { base, board, choices, kindOf, links, to } from "./shared";
+import { DRAINS, foeLine, spelt } from "./sources";
 
 /** What the page opens on: the area the .hack players asked about. */
 const WORDS = ["Graceful", "Haunted", "Aqua Field"];
@@ -19,14 +22,17 @@ const parse = (text: string): Address | null => {
 
 const SLOTS = ["First keyword", "Second keyword", "Third keyword"];
 
-/** Three reels of words, and the treasure that turns with them. */
+/** Three reels of words, and what the area they make holds, which turns with them. */
 @route("/")
 @component("gott-gate")
-@styles(base, links, board)
+@styles(base, links, choices, board)
 export class GottGate extends LoomElement {
   @prop({ query: "v", sync: true }) accessor v = NEWEST;
   @prop({ query: "s", sync: true }) accessor s = "";
   @prop({ query: "w", sync: true }) accessor w = "";
+  /** What of the area is listed, and where in it: 0 for the field, or a floor. Nothing is the statue, and the last floor. */
+  @prop({ query: "l", sync: true }) accessor l = "";
+  @prop({ query: "f", sync: true }) accessor f = "";
   @reactive accessor volume: Volume | null = null;
   #games: Volume[] = [];
   /** The words under the marks while the reels turn. */
@@ -151,26 +157,64 @@ export class GottGate extends LoomElement {
       .join(".");
   }
 
+  get shown(): Shown {
+    return SHOWN.find((id) => id === this.l) ?? "statue";
+  }
+
+  /** Lists something else. */
+  show(shown: Shown) {
+    this.l = shown === "statue" ? "" : shown;
+  }
+
+  /** Goes to a place in the area, and from the statue to what can be there. */
+  go(volume: Volume, area: Area, floor: number) {
+    this.f = String(floor);
+    if (this.shown === "statue" && floor !== area.floors) this.l = has(volume, area, "boxes", floor) ? "boxes" : "foes";
+  }
+
   /** What the story has put in the statue, where it leaves nothing to chance. */
   set(volume: Volume, area: Area): number | null {
     const { first } = volume.treasure(area);
-    return area.statue === "gott" && first.length === 1 ? first[0] : null;
+    return this.shown === "statue" && area.statue === "gott" && first.length === 1 ? first[0] : null;
   }
 
-  /** The list the statue draws from, with the five marked. */
-  list(volume: Volume, area: Area): Rows {
-    const { statue, items } = volume.tables;
+  /** The list that is drawn from, with those marked that can come. */
+  list(volume: Volume, area: Area, floor: number): Rows {
+    const { items, foes } = volume.tables;
+    const { shown } = this;
     const set = this.set(volume, area);
     if (set !== null) return lines([{ id: set, lit: true, text: ["", items[set].name, kindOf(items[set])] }]);
-    const list = statue.first[area.server][area.element];
+    if (shown === "foes") {
+      const list = volume.foeList(area);
+      const at = volume.foePlace(area, floor);
+      return {
+        length: list.length,
+        line: (i) => {
+          const id = list[i];
+          return { id, lit: i >= at && i < at + 3, text: [String(i), foes[id].name, `level ${foes[id].level}`] };
+        },
+      };
+    }
+    const list = volume.list(area, shown);
+    const at = volume.place(area, floor);
     return {
       length: list.length,
       line: (i) => {
         const item = items[list[i]];
-        const lit = i >= Math.min(area.place, LAST_PLACE) && i < area.place + 5;
+        const lit = i >= Math.min(at, LAST_PLACE) && i < at + 5;
         return { id: list[i], lit, text: [String(i), item?.name ?? "Nothing", item ? kindOf(item) : ""] };
       },
     };
+  }
+
+  /** The field, or the lake, and the floors, to be drawn. */
+  sights(volume: Volume, area: Area, dungeon: Floor[]): Sight[] {
+    const lake = volume.lake(area);
+    const portals = fieldPortals(area);
+    const field: Sight = lake
+      ? { id: 0, name: "Lake", says: told(lake), floor: lake, portals: 0 }
+      : { id: 0, name: "Field", says: [portals ? `${portals} portals` : area.story?.ownMap ? "the story's" : "no portals"], floor: null, portals };
+    return [field, ...dungeon.map((floor, i) => ({ id: i + 1, name: `Floor ${i + 1}`, says: told(floor), floor, portals: 0 }))];
   }
 
   update() {
@@ -182,19 +226,27 @@ export class GottGate extends LoomElement {
     const area = volume.area(server, this.live ?? kept)!;
     flood(volume.area(server, kept)!.element);
     const v = this.v === NEWEST ? "" : this.v;
-    const none = bare(volume, area);
-    const about = facts(volume, area);
+    const { shown } = this;
+    const none = bare(volume, area, shown);
+    const floor = placeOf(volume, area, shown, this.f === "" ? area.floors : Number(this.f)) ?? area.floors;
+    const at = shown === "foes" ? volume.foePlace(area, floor) + 1 : volume.place(area, floor) + 2;
+    const rows = none ? lines([]) : this.list(volume, area, floor);
+    const index = this.set(volume, area) === null ? Math.min(at, Math.max(rows.length - 1, 0)) : 0;
+    const dungeon = volume.dungeon(area);
+    const about = facts(volume, area, dungeon);
     const home = area.story ? null : volume.home(area.words);
-    const find = (code: number) => void app.get(LoomRouter).go(to("/find", { v, i: code }));
+    const open = (code: string) => void app.get(LoomRouter).go(to("/find", { v, i: code, from: shown === "statue" ? "" : shown }));
+    const find = (code: number) => open(shown === "foes" ? spelt(foeLine(code)) : String(code));
+    const row = (name: string, says: unknown) => (says ? [<dt>{name}</dt>, <dd>{says}</dd>] : null);
     return (
       <>
         <gott-header
-          asks="What is in the statue?"
+          asks="What is in this area?"
           volume={tables.volume}
           server={server}
           servers={tables.servers}
-          other={to("/find", { v, i: none ? "" : tables.statue.first[server][area.element][Math.min(area.place + 2, LAST_PLACE)] })}
-          called="Start from an item"
+          other={to("/find", { v, i: none ? "" : shown === "foes" ? spelt(foeLine(rows.line(index).id)) : rows.line(index).id, from: shown === "statue" ? "" : shown })}
+          called="Start from an item or a foe"
           pickVolume={(id: string) => (this.v = id)}
           pickServer={(id: number) => (this.s = String(id))}
           spin={() => this.spin(volume)}
@@ -209,13 +261,20 @@ export class GottGate extends LoomElement {
             enter={() => this.take(volume)}
             down={() => this.down()}
           ></gott-field>
+          <div class="choose shown" role="group" aria-label="What is listed" loom-key="shown">
+            {SHOWN.map((id) => (
+              <button aria-pressed={String(id === shown)} onClick={() => this.show(id)}>
+                {SAYS[id]}
+              </button>
+            ))}
+          </div>
           {this.slots(volume, kept)}
           <gott-reel
             loom-key="treasure"
             look="treasure"
-            label="The statue's list, from weak to strong"
-            rows={none ? lines([]) : this.list(volume, area)}
-            index={this.set(volume, area) === null ? Math.min(area.place + 2, LAST_PLACE) : 0}
+            label={shown === "foes" ? "The area's foes, from weak to strong" : "The area's list, from weak to strong"}
+            rows={rows}
+            index={index}
             choose={find}
           ></gott-reel>
           {none ? (
@@ -224,31 +283,30 @@ export class GottGate extends LoomElement {
             </p>
           ) : null}
           <div class="terms" loom-key="terms">
-            {(none ? [none.term] : sum(volume, area)).map(({ sign, number, why, from }) => term(sign, number, why, from))}
+            {(none ? [none.term] : sum(volume, area, shown, floor)).map(({ sign, number, why, from }) => term(sign, number, why, from))}
           </div>
           <div class="foot last" loom-key="last">
-            {none
-              ? null
-              : [
-                  this.set(volume, area) === null
-                    ? term("=", area.place, draws(area), `the list of ${tables.elements[area.element]}`)
-                    : term("=", area.place, "only for what comes with it", "the story has set the rest"),
-                  <section>{this.gives(volume, area, find)}</section>,
-                ]}
+            {none ? null : [this.total(volume, area, floor), <section>{this.more(volume, area, floor, open)}</section>]}
           </div>
+          <gott-plan
+            loom-key="plan"
+            class={dungeon.length ? "drawn" : ""}
+            sights={this.sights(volume, area, dungeon)}
+            at={floor}
+            pick={(id: number) => this.go(volume, area, id)}
+          ></gott-plan>
           <div class="below" loom-key="where">
             <dl class="facts">
               {home ? this.elsewhere(volume, server, home.server) : null}
-              <dt>Games</dt>
-              <dd>{when(this.#games, server, area.words)}</dd>
-              <dt>Area</dt>
-              <dd>{about.gate}</dd>
-              {about.locks ? [<dt>Gate</dt>, <dd>{about.locks}</dd>] : null}
-              <dt>Field</dt>
-              <dd>{about.field}</dd>
-              <dt>Dungeon</dt>
-              <dd>{about.dungeon}</dd>
-              {area.statue === "none" ? null : [<dt>Statue</dt>, <dd>{statue(area)}.</dd>]}
+              {row("Games", when(this.#games, server, area.words))}
+              {row("Area", about.gate)}
+              {row("Gate", about.locks)}
+              {row("Field", about.field)}
+              {row("Dungeon", about.dungeon)}
+              {area.statue === "none" ? null : row("Statue", `${statue(area)}.`)}
+              {row("Weapons", about.weapons)}
+              {row("Food", about.food)}
+              {row("Spring", about.spring)}
             </dl>
             <p class="note">
               Turn a reel, or click it and type. An unofficial fan tool for the four .hack games on the PlayStation 2, not
@@ -261,6 +319,21 @@ export class GottGate extends LoomElement {
         </main>
       </>
     );
+  }
+
+  /** What the sum comes to. */
+  total(volume: Volume, area: Area, floor: number) {
+    const { shown } = this;
+    const element = volume.tables.elements[area.element];
+    if (shown === "foes") {
+      const at = volume.foePlace(area, floor);
+      const three = new Set(volume.foes(area, floor)).size;
+      const of = area.story ? "the story's list" : `the foes of ${element}`;
+      return term("=", at, three === 1 ? "The one that comes" : `The ${three === 3 ? "three" : "two"} that come, from here on`, of);
+    }
+    const place = volume.place(area, floor);
+    if (this.set(volume, area) !== null) return term("=", place, "only for what comes with it", "the story has set the rest");
+    return term("=", place, draws(place), `the list of ${element}`);
   }
 
   /** The words are known for a place of the story, and that is on another server. */
@@ -281,29 +354,59 @@ export class GottGate extends LoomElement {
     ];
   }
 
-  gives(volume: Volume, area: Area, find: (code: number) => void) {
-    const { items } = volume.tables;
-    const { extras } = volume.treasure(area);
-    const link = (code: number) => (
-      <button class="link" onClick={() => find(code)}>
-        {items[code]?.name}
+  /** What there is to say of what is listed. */
+  more(volume: Volume, area: Area, floor: number, open: (code: string) => void) {
+    const { items, foes } = volume.tables;
+    const link = (code: number, after = "") => (
+      <span class="kept">
+        <button class="link" onClick={() => open(String(code))}>
+          {items[code]?.name}
+        </button>
+        {after}
+      </span>
+    );
+    const listed = (codes: number[]) =>
+      codes.map((code, i) => (
+        <>
+          {i ? (i === codes.length - 1 ? " and " : " ") : ""}
+          {link(code, i < codes.length - 2 ? "," : "")}
+        </>
+      ));
+    const lists = (shown: Shown, says: string) => (
+      <button class="link" onClick={() => this.show(shown)}>
+        {says}
       </button>
     );
-    const more = [...new Set(extras)];
-    return (
-      <>
-        <p>
-          With it come two of{" "}
-          {more.map((code, i) => (
-            <>
-              {i ? (i === more.length - 1 ? " and " : ", ") : ""}
-              {link(code)}
-            </>
-          ))}
-          .
-        </p>
-      </>
-    );
+    const fromPortals = "1 portal in 8 has one in place of foes, and 1 foe in 4 of those from a portal leaves one";
+    switch (this.shown) {
+      case "statue":
+        return <p>With it come two of {listed([...new Set(volume.treasure(area).extras)])}.</p>;
+      case "boxes":
+        return [
+          <p>7 boxes in 8 have one of these, the eighth one of the {lists("trapped", "trapped boxes")}.</p>,
+          floor || area.fieldType === LAKE ? <p>The rooms' own boxes, and those from portals: {fromPortals}.</p> : <p>In a field they come from portals: {fromPortals}.</p>,
+        ];
+      case "trapped":
+        return [
+          <p>What a trapped box has once it is disarmed, and 1 in 8 of the {lists("boxes", "others")}. With its trap set off it has {listed([...new Set(volume.draws(area, "sprung", floor))])}.</p>,
+          <p>Half the boxes from portals are trapped, and none of the rooms' own.</p>,
+        ];
+      case "breakables":
+        return <p>1 in 3 of the barrels, jars and what else can be broken has one of these, the others nothing. They stand in the rooms of the dungeon, and are there again each time one comes in.</p>;
+      case "foes":
+        return [
+          ...[...new Set(volume.foes(area, floor))].map((id) => {
+            const { name, hp, protect, elements, drains } = foes[id];
+            return (
+              <p>
+                {name}: {hp.toLocaleString("en")} HP{protect ? `, Protect ${protect.toLocaleString("en")}` : ""}, {against(volume, elements)}. A Data
+                Drain gives {link(drains[0], ",")} {link(drains[1])} or {link(drains[2], ".")}
+              </p>
+            );
+          }),
+          <p>Of 100 Drains {DRAINS[0]} give the first, {DRAINS[1]} the second and {DRAINS[2]} the third. The infection makes the last two likelier.</p>,
+        ];
+    }
   }
 }
 

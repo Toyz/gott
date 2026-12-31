@@ -91,6 +91,7 @@ const look = css`
     :host([look="treasure"]) .line { font-size: 1.1rem; gap: 0.6rem; padding-left: 0.7rem; }
     :host([look="item"]) .line { font-size: 1.1rem; }
     :host([look="area"]) .line { font-size: 1.05rem; }
+    :host([look="area"]) .line.head { font-size: 0.82rem; }
     :host([look="pool"]) .line { font-size: 1.05rem; }
   }
 `;
@@ -124,6 +125,7 @@ export class GottReel extends LoomElement implements Rolled {
   #roll: Roll | null = null;
   #row = 48;
   #high = 0;
+  #early = false;
   #typed = "";
   #forget = 0;
 
@@ -171,12 +173,15 @@ export class GottReel extends LoomElement implements Rolled {
 
   @watch("index")
   follow() {
+    // The rows it is a place in can come after it, and be more than there were.
+    this.#early = this.index > this.count() - 1;
     if (this.#roll && this.#roll.goal !== this.index) this.#roll.to(this.index, 160);
   }
 
   @watch("rows")
   change() {
     if (!this.#roll) return;
+    if (this.#early) this.follow();
     if (this.#roll.at > this.count() - 1) this.#roll.put(this.index);
     else this.moved(this.#roll.at);
   }
