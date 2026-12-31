@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SHOWN, bare, facts, has, placeOf, sum } from "../../src/ui/effects";
+import { SHOWN, bare, facts, has, listAt, placeOf, sum } from "../../src/ui/effects";
 import { SOURCES, sourcesOf } from "../../src/ui/sources";
 import {
   type Address, type Area, Atlas, DOWN, EAST, type Floor, type Found, NORTH, type Query, SOUTH, type Shape, type Source, type Spot, UP, type Volume, WEST, way,
@@ -229,6 +229,13 @@ export function hold(name: string): void {
           const near = placeOf(volume, area, shown, asked);
           if (!having.length) expect(near).toBeNull();
           else expect(Math.abs(near! - asked)).toBe(Math.min(...having.map((floor) => Math.abs(floor - asked))));
+        }
+        // A place one goes to is the one that is told of, whatever was listed before.
+        for (const floor of places(area)) {
+          const next = listAt(volume, area, shown, floor);
+          if (next) expect(placeOf(volume, area, next, floor), `${area.server} ${area.words} ${shown} ${floor}`).toBe(floor);
+          else expect([floor, volume.open(area, 0)], `${area.server} ${area.words}`).toEqual([0, false]);
+          if (having.includes(floor)) expect(next).toBe(shown);
         }
       }
     }

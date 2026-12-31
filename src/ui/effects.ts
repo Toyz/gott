@@ -190,6 +190,10 @@ export function placeOf(volume: Volume, area: Area, shown: Shown, asked: number)
   return all.reduce((best, floor) => (Math.abs(floor - asked) < Math.abs(best - asked) ? floor : best));
 }
 
+/** What to list of a place one goes to: the same as before if it is there too, else the first of these that is; null where there is nothing. */
+export const listAt = (volume: Volume, area: Area, shown: Shown, floor: number): Shown | null =>
+  [shown, "boxes" as const, "foes" as const].find((id) => has(volume, area, id, floor)) ?? null;
+
 /** What stands in the place of a list where there is none to show, and the floors that make it so. */
 export function bare(volume: Volume, area: Area, shown: Shown = "statue"): { says: string; term: Term } | null {
   const { story, floors: n } = area;

@@ -13,6 +13,8 @@ export interface Sight {
   floor: Floor | null;
   /** A field's portals. Where they stand is not told. */
   portals: number;
+  /** Whether there is anything to list of it. */
+  open: boolean;
 }
 
 const look = css`
@@ -24,6 +26,8 @@ const look = css`
   }
   button { display: grid; justify-items: start; opacity: 0.68; }
   button:hover, button[aria-pressed="true"], button:focus-visible { opacity: 1; }
+  button[aria-disabled="true"]:not([aria-pressed="true"]) { opacity: 0.68; }
+  button[aria-disabled="true"] { cursor: default; }
   b { font-weight: 400; border-bottom: 2px solid transparent; }
   [aria-pressed="true"] b { border-color: currentColor; }
   button:focus-visible b { border-bottom-style: dotted; border-color: currentColor; }
@@ -56,7 +60,9 @@ const SQUARES = 2.5;
 const square = (x: number, y: number, r: number): string => `M${x - r} ${y - r}h${2 * r}v${2 * r}h${-2 * r}z`;
 const circle = (x: number, y: number, r: number): string => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
 const diamond = (x: number, y: number, r: number): string => `M${x} ${y - r}l${r} ${r}l${-r} ${r}l${-r} ${-r}z`;
-const triangle = (x: number, y: number, r: number): string => `M${x - r} ${y - 0.7 * r}h${2 * r}l${-r} ${1.6 * r}z`;
+/** Stairs, with the point the way they go. */
+const stairs = (x: number, y: number, r: number, way: typeof UP | typeof DOWN): string =>
+  `M${x - r} ${y + (way === UP ? 0.7 : -0.7) * r}h${2 * r}l${-r} ${(way === UP ? -1.6 : 1.6) * r}z`;
 
 /** The first corner of a room on the drawing, and how wide and deep it is. */
 const corner = ({ x, y, cells }: Room): [x: number, y: number, side: number] => [(MAP - x - cells) * SQUARES, y * SQUARES, cells * SQUARES];
@@ -80,19 +86,19 @@ const doors = (floor: Floor): string =>
     })
     .join("");
 
-/** What is in the rooms, each where it stands. */
-function marks(floor: Floor): { solid: string; ring: string } {
+/** What is in the rooms, each where it stands. Into the first of an area's floors one comes from outside, into the others by the stairs. */
+function marks(floor: Floor, first: boolean): { solid: string; ring: string } {
   let [solid, ring] = ["", ""];
   for (const room of floor) {
     const [x, y, side] = corner(room);
     const at = ([left, top]: Spot): Spot => [x + left, y + top];
-    const [, stairs] = room.shape;
-    const steps = at(stairs ? [stairs[0] / 10, stairs[1] / 10] : [side / 2, side / 2]);
+    const [, middle] = room.shape;
+    const steps = at(middle ? [middle[0] / 10, middle[1] / 10] : [side / 2, side / 2]);
     for (const spot of room.boxes) solid += square(...at(spot), 1.5);
     for (const spot of room.portals) ring += circle(...at(spot), 1.9);
     if (room.statue) solid += diamond(...at(room.statue), 3.6);
-    if (room.exits & UP) solid += circle(...steps, 2.1);
-    if (room.exits & DOWN) solid += triangle(...steps, 3);
+    if (room.exits & UP) solid += first ? circle(...steps, 2.1) : stairs(...steps, 3, UP);
+    if (room.exits & DOWN) solid += stairs(...steps, 3, DOWN);
   }
   return { solid, ring };
 }
@@ -128,13 +134,13 @@ export class GottPlan extends LoomElement {
     if (own.left < all.left || own.right > all.right) strip.scrollLeft += own.left - all.left - (all.width - own.width) / 2;
   }
 
-  draw({ floor, portals }: Sight) {
+  draw({ id, floor, portals }: Sight) {
     if (!floor) {
       if (!portals) return null;
       const rings = Array.from({ length: portals }, (_, i) => circle((i % ROW) * STEP + 3, Math.floor(i / ROW) * STEP + 3, 2)).join("");
       return this.sheet([0, 0, ROW * STEP, Math.ceil(portals / ROW) * STEP], <path class="ring" d={rings} />);
     }
-    const { solid, ring } = marks(floor);
+    const { solid, ring } = marks(floor, id === this.sights.find((sight) => sight.floor)?.id);
     const path = way(floor);
     const on = (yes: boolean) => ground(floor.filter((_, i) => path.includes(i) === yes));
     return this.sheet(
@@ -179,7 +185,7 @@ export class GottPlan extends LoomElement {
       <>
         <div class="floors" role="group" aria-label="Where in the area" style={size}>
           {this.sights.map((sight) => (
-            <button aria-pressed={String(sight.id === this.at)} onClick={() => this.pick?.(sight.id)}>
+            <button aria-pressed={String(sight.id === this.at)} aria-disabled={String(!sight.open)} onClick={() => this.pick?.(sight.id)}>
               <b>{sight.name}</b>
               {sight.says.map((line) => (
                 <small>{line}</small>
@@ -191,7 +197,9 @@ export class GottPlan extends LoomElement {
         {drawn.length ? (
           <p class="key">
             {key("Way in", <path class="solid" d={circle(0, 0, 0.55)} />)}
-            {key("Stairs down", <path class="solid" d={triangle(0, 0, 0.95)} />)}
+            {drawn.length > 1
+              ? [key("Stairs up", <path class="solid" d={stairs(0, 0, 0.95, UP)} />), key("Stairs down", <path class="solid" d={stairs(0, 0, 0.95, DOWN)} />)]
+              : null}
             {stands ? key(stands, <path class="solid" d={diamond(0, 0, 1)} />) : null}
             {key("Box, or food", <path class="solid" d={square(0, 0, 0.55)} />)}
             {key("Portal", <path class="ring" d={circle(0, 0, 0.7)} />)}

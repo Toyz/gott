@@ -3,7 +3,7 @@ import { LoomRouter, route } from "@toyz/loom/router";
 import { type Address, type Area, type Floor, type Heard, LAKE, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
 import { NEWEST, VOLUMES, called, loadGames } from "../state";
 import { flood } from "../tokens";
-import { SAYS, SHOWN, type Shown, against, bare, draws, facts, fieldPortals, has, placeOf, statue, sum, told, when } from "./effects";
+import { SAYS, SHOWN, type Shown, against, bare, draws, facts, fieldPortals, listAt, placeOf, statue, sum, told, when } from "./effects";
 import "./field";
 import "./header";
 import "./plan";
@@ -166,10 +166,12 @@ export class GottGate extends LoomElement {
     this.l = shown === "statue" ? "" : shown;
   }
 
-  /** Goes to a place in the area, and from the statue to what can be there. */
+  /** Goes to a place in the area, and to a list of what is there. */
   go(volume: Volume, area: Area, floor: number) {
+    const shown = listAt(volume, area, this.shown, floor);
+    if (!shown) return;
     this.f = String(floor);
-    if (this.shown === "statue" && floor !== area.floors) this.l = has(volume, area, "boxes", floor) ? "boxes" : "foes";
+    this.show(shown);
   }
 
   /** What the story has put in the statue, where it leaves nothing to chance. */
@@ -211,10 +213,11 @@ export class GottGate extends LoomElement {
   sights(volume: Volume, area: Area, dungeon: Floor[]): Sight[] {
     const lake = volume.lake(area);
     const portals = fieldPortals(area);
-    const field: Sight = lake
+    const field = lake
       ? { id: 0, name: "Lake", says: told(lake), floor: lake, portals: 0 }
       : { id: 0, name: "Field", says: [portals ? `${portals} portals` : area.story?.ownMap ? "the story's" : "no portals"], floor: null, portals };
-    return [field, ...dungeon.map((floor, i) => ({ id: i + 1, name: `Floor ${i + 1}`, says: told(floor), floor, portals: 0 }))];
+    const all = [field, ...dungeon.map((floor, i) => ({ id: i + 1, name: `Floor ${i + 1}`, says: told(floor), floor, portals: 0 }))];
+    return all.map((sight) => ({ ...sight, open: listAt(volume, area, this.shown, sight.id) !== null }));
   }
 
   update() {
