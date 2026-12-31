@@ -64,7 +64,7 @@ export function facts(volume: Volume, area: Area, dungeon = volume.dungeon(area)
     field: story?.ownMap
       ? "A map of its own, with no portals."
       : `${FIELDS[fieldType]}, ${sky(area)}, which makes its element ${element}. ${portals(volume, area)}`,
-    dungeon: below(area, dungeon),
+    dungeon: below(volume, area, dungeon),
     weapons: weapons(volume, area),
     food: food(volume, area),
     spring: spring(volume, area),
@@ -76,13 +76,15 @@ const sky = ({ fieldType, weather }: Area): string => (fieldType === 5 || fieldT
 /** The portals of a field, and the foes: they come out of these, and where a place has none they stand in the open. */
 function portals(volume: Volume, area: Area): string {
   const { story, fieldType, portalOffset } = area;
-  const foes = `up to level ${volume.strongest(area, 0)}.`;
+  const foes = `of ${levels(volume.levels(area, [0]))}.`;
   if (fieldType === LAKE) return `Foes ${foes}`;
   if (portalOffset === NO_PORTALS) return "No portals.";
   // Each of the sixteen places of a story's field has one, but for the first field of all, which is a lesson.
   if (story) return story.area === LESSON ? "No portals but the story's." : `16 portals, foes ${foes}`;
   return `${portalsOf(portalOffset)} portals, foes ${foes}`;
 }
+
+const levels = ([low, high]: [number, number]): string => (low === high ? `level ${high}` : `levels ${low} to ${high}`);
 
 const portalsOf = (offset: number): number => [4, 8, 12][offset];
 
@@ -92,10 +94,10 @@ export function fieldPortals({ story, fieldType, portalOffset }: Area): number {
   return story ? 16 : portalsOf(portalOffset);
 }
 
-function below(area: Area, dungeon: Floor[]): string {
+function below(volume: Volume, area: Area, dungeon: Floor[]): string {
   if (!dungeon.length) return "None.";
   const all = dungeon.reduce((n, floor) => n + floor.length, 0);
-  return `${floors(dungeon.length)}, ${rooms(all)} in all, foes up to level ${area.foeLevelBelow}.`;
+  return `${floors(dungeon.length)}, ${rooms(all)} in all, foes of ${levels(volume.levels(area, dungeon.map((_, i) => i + 1)))}.`;
 }
 
 /** The six classes, by the weapon each has. */
@@ -142,8 +144,9 @@ function spring(volume: Volume, area: Area): string | null {
   const { fieldType, weather, story } = area;
   if (story?.ownMap || !(fieldType === LAKE || volume.tables.springs.includes(fieldType))) return null;
   const where = fieldType === LAKE ? "On the lake" : "In the field";
-  if (weather === 1 || weather === 2) return `${where}. Weapons and armour come back one step better.`;
-  return weather > 3 ? `${where}. Armour comes back two steps better, a weapon one worse.` : `${where}. A weapon comes back two steps better, armour one worse.`;
+  const [up, down] = weather > 3 ? ["armour", "a weapon"] : ["a weapon", "armour"];
+  if (weather === 1 || weather === 2) return `${where}. Throw in a weapon or armour and answer Neither: it comes back one rank higher.`;
+  return `${where}. Throw in ${up} and answer Neither: it comes back two ranks higher. ${capital(down)} comes back one rank lower.`;
 }
 
 const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
@@ -167,13 +170,13 @@ export function when(games: Volume[], server: number, words: Address): string {
   return first ? `${name} and every later one.` : "Any of the four.";
 }
 
-/** Where its statue is. */
-export function statue(area: Area): string {
+/** Which statue it has, and where. There are six Gott statues, one for each element. */
+export function statue(volume: Volume, area: Area): string {
   if (area.statue === "none") return "None";
   const on = area.story?.statues.length ? area.story.statues.map((s) => s.floor) : [area.floors];
   const where = `on floor ${[...new Set(on)].join(" and ")}`;
   if (area.statue === "zeit") return `A Zeit statue ${where}, a race against the clock with prizes of its own`;
-  return capital(where);
+  return `The Gott statue of ${volume.tables.elements[area.element]}, ${where}`;
 }
 
 /** Whether there is any of it in the field, 0, or on a floor. */

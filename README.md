@@ -7,9 +7,9 @@ five items a Gott statue draws from, and it does so both ways:
 - **What is in this area?** The three keywords are reels. Turn one, or type a keyword or a whole address
   (`Λ Bursting Passed Over Aqua Field`), and see what the statue can give, the boxes, the trapped boxes, the barrels and jars,
   and which foes come, in the field and on each floor. Below the list is the sum that leads there, each number with
-  the keyword it is from. The dungeon is drawn floor by floor, with the shortest way through, and beside it stands what else the
-  area is: the level and element the Chaos Gate shows for it, its field and sky, its portals, whose weapons it has, its Grunty
-  food, and whether there is a Spring of Myst and what that does.
+  the keyword it is from. The dungeon is drawn floor by floor, its rooms as the game's own map has them, with the shortest
+  way through, and beside it stands what else the area is: the level and element the Chaos Gate shows for it, its field and
+  sky, its portals, whose weapons it has, its Grunty food, and whether there is a Spring of Myst and what that does.
 - **Where is it?** Choose an item or a foe by its name or its kind, and the three keywords to enter for it are there, with
   every other area that has it, the likeliest first, in any of the four games and on any server, or in the
   one you play. An item that is to be had in more than one way can be asked for in each: from the statue, a box, a barrel, as food or

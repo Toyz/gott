@@ -1,4 +1,4 @@
-import type { Generator, RoomRow } from "./types";
+import type { Dungeons, RoomRow, Shape } from "./types";
 
 /** The ways out of a room, a bit each. */
 export const NORTH = 1;
@@ -16,17 +16,25 @@ export interface Room {
   y: number;
   cells: number;
   exits: number;
+  shape: Shape;
   /** The places for a treasure box, of which some have food instead, and the portals. */
-  boxes: number;
-  portals: number;
-  /** The statue is in it; on a lake the spring. */
-  statue: boolean;
+  boxes: Spot[];
+  portals: Spot[];
+  /** Where the statue stands, or on a lake the spring, if it is in here. */
+  statue: Spot | null;
 }
+
+/** A place in a room, in squares from the corner its shape is told from. */
+export type Spot = [x: number, y: number];
 
 export type Floor = Room[];
 
-export const roomOf = ([x, y, cells, exits, boxes, portals, statue]: RoomRow): Room => ({
-  x, y, cells, exits, boxes, portals, statue: statue === 1,
+/** The tables have tenths of a square. */
+export const spots = (flat: number[]): Spot[] =>
+  Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i] / 10, flat[2 * i + 1] / 10]);
+
+export const roomOf = ({ shapes }: Dungeons, [x, y, cells, exits, shape, boxes, portals, statue]: RoomRow): Room => ({
+  x, y, cells, exits, shape: shapes[shape], boxes: spots(boxes), portals: spots(portals), statue: spots(statue)[0] ?? null,
 });
 
 export interface Params {
@@ -63,7 +71,7 @@ interface Foot {
 }
 
 /** A dungeon as the game makes it from its seed: the same words, the same rooms. */
-export function generate(from: Generator, params: Params): Floor[] {
+export function generate(from: Dungeons, params: Params): Floor[] {
   const { type, lake, server, infection } = params;
   let s = params.seed >>> 0;
   const below = (n: number): number => (s = ((Math.imul(s, 109) + 1021) >>> 0) % 0xfffffffe) % n;
@@ -192,21 +200,24 @@ export function generate(from: Generator, params: Params): Floor[] {
 
     return feet.map((f, i) => {
       const exits = met[i] | (i ? 0 : UP) | (i === down ? DOWN : 0);
-      const room: Room = { x: f.x, y: f.y, cells: CELLS[f.size], exits, boxes: 0, portals: 0, statue: false };
+      const room: Room = { x: f.x, y: f.y, cells: CELLS[f.size], exits, shape: [[]], boxes: [], portals: [], statue: null };
       const set = from.rooms[type][f.size === LARGE && !early ? 3 : f.size];
       for (const [ways, models] of set) {
         if (ways !== exits) continue;
         let model = models[below(models.length)];
         // The first medium room at an end has the statue.
         if (!statue && (lake || last) && f.size === MEDIUM && ends.includes(i) && exits <= ANY_SIDE) {
-          statue = room.statue = true;
-          model = from.statues[type];
+          statue = true;
+          model = from.statues[type][exits];
         }
+        const [shape, places] = from.models[model];
+        room.shape = from.shapes[shape];
         from.places.forEach(([kind, least], place) => {
-          for (let n = from.models[model][place]; n > 0; n--) {
+          for (const spot of spots(places[place])) {
             if (least && below(100) < least) continue;
-            if (kind === "box") room.boxes++;
-            else if (kind === "portal") room.portals++;
+            if (kind === "box") room.boxes.push(spot);
+            else if (kind === "portal") room.portals.push(spot);
+            else if (kind === "statue") room.statue = spot;
           }
         });
       }

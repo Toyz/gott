@@ -1,5 +1,5 @@
 import { type Floor, generate, roomOf } from "./dungeon";
-import type { Address, Attributes, Story, Tables, Word } from "./types";
+import type { Address, Attributes, Dungeons, Story, Tables, Word } from "./types";
 
 /** The first word that gives a dungeon four floors and a Zeit statue in the Gott statue's place. */
 export const ZEIT_WORD = 131;
@@ -37,8 +37,6 @@ export interface Area extends Attributes {
   place: number;
   /** The level the gate shows: the strongest foe of the field. That Infection's lakes have the next ones it does not say. */
   foeLevel: number;
-  /** The strongest foe of the last floor. */
-  foeLevelBelow: number;
 }
 
 /** The game's random numbers for an area. The words are the seed. */
@@ -98,7 +96,10 @@ export class Volume {
   readonly words: ReadonlyMap<number, Word>;
   readonly #stories: ReadonlyMap<string, Story>;
 
-  constructor(readonly tables: Tables) {
+  constructor(
+    readonly tables: Tables,
+    readonly dungeons: Dungeons,
+  ) {
     this.words = new Map(tables.words.map((w) => [w.id, w]));
     this.#stories = new Map(tables.stories.map((s) => [this.#key(s.server, s.words), s] as const).reverse());
   }
@@ -155,10 +156,8 @@ export class Volume {
       foes: Math.max(story?.enemyPlace ?? byLevel + made.enemyOffset, 0),
       place: treasure + floors,
       foeLevel: 0,
-      foeLevelBelow: 0,
     };
     area.foeLevel = this.levelAt(this.foeList(area), area.foes);
-    area.foeLevelBelow = this.strongest(area, floors);
     return area;
   }
 
@@ -225,6 +224,12 @@ export class Volume {
     return Math.max(0, ...this.three(list, place).map((id) => this.tables.foes[id].level));
   }
 
+  /** The lowest and the highest level of the foes in all of these places. */
+  levels(area: Area, floors: number[]): [low: number, high: number] {
+    const all = floors.flatMap((floor) => this.foes(area, floor)).map((id) => this.tables.foes[id].level);
+    return [Math.min(...all), Math.max(...all)];
+  }
+
   /** Whether there is anything to open or to fight in the field, 0, or on a floor. */
   open(area: Area, floor: number): boolean {
     if (floor) return floor <= area.floors;
@@ -252,7 +257,7 @@ export class Volume {
 
   /** The rooms of the dungeon, floor by floor. */
   dungeon(area: Area): Floor[] {
-    if (area.story?.plan) return area.story.plan.map((floor) => floor.map(roomOf));
+    if (area.story?.plan) return area.story.plan.map((floor) => floor.map((room) => roomOf(this.dungeons, room)));
     return area.floors ? this.#made(area, area.fieldType === LAKE ? 1 : 0, area.floors) : [];
   }
 
@@ -263,10 +268,10 @@ export class Volume {
 
   /** One of the area's two dungeons, of which the first is the lake where there is one. */
   #made(area: Area, which: 0 | 1, floors: number): Floor[] {
-    const { generator, dungeonSizes } = this.tables;
-    return generate(generator, {
+    const { dungeonSizes } = this.tables;
+    return generate(this.dungeons, {
       seed: seeds(randoms(seedOf(area.words))).dungeons[which],
-      type: generator.types[area.fieldType][which],
+      type: this.dungeons.types[area.fieldType][which],
       floors,
       rooms: dungeonSizes[area.dungeonSize][1],
       lake: area.fieldType === LAKE && which === 0,

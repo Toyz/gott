@@ -1,5 +1,5 @@
 import { LoomElement, component, css, event, prop, styles } from "@toyz/loom";
-import { DOWN, EAST, type Floor, NORTH, type Room, SOUTH, UP, WEST, behind, way } from "../solver";
+import { DOWN, type Floor, type Room, SOUTH, type Spot, UP, WEST, behind, way } from "../solver";
 import { base } from "./shared";
 
 /** One place to look at: the field, a lake, or a floor. */
@@ -19,7 +19,7 @@ const look = css`
   :host { display: block; container-type: inline-size; }
   /* All in one row as far as they go. */
   .floors {
-    --cell: clamp(1.5px, min(var(--tall) / var(--high), (100cqw - 1.5rem * var(--count)) / var(--wide)), 3px);
+    --cell: clamp(1.3px, min(var(--tall) / var(--high), (100cqw - 1.5rem * var(--count)) / var(--wide)), 4px);
     display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.1rem 1.5rem;
   }
   button { display: grid; justify-items: start; opacity: 0.68; }
@@ -30,8 +30,9 @@ const look = css`
   small { font-size: 0.9rem; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
   svg { display: block; overflow: visible; }
   button svg { margin-top: 0.65rem; }
-  .room { fill: currentColor; opacity: 0.2; }
-  .way { fill: none; stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .room { fill: currentColor; opacity: 0.24; }
+  .way { opacity: 0.48; }
+  .door { fill: currentColor; opacity: 0.12; }
   .solid { fill: currentColor; }
   .ring { fill: var(--ground); stroke: currentColor; stroke-width: 1.3px; vector-effect: non-scaling-stroke; }
   .key { display: flex; flex-wrap: wrap; gap: 0.1rem 1.3rem; margin-top: 0.7rem; font-size: 0.9rem; opacity: 0.8; }
@@ -48,85 +49,66 @@ const look = css`
   }
 `;
 
-/** Cells of a map. The game's own has its x from right to left, and so have these. */
+/** Cells of a map, and squares of a cell. The game's own map has its x from right to left, and so have these. */
 const MAP = 80;
+const SQUARES = 2.5;
 
 const square = (x: number, y: number, r: number): string => `M${x - r} ${y - r}h${2 * r}v${2 * r}h${-2 * r}z`;
 const circle = (x: number, y: number, r: number): string => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
 const diamond = (x: number, y: number, r: number): string => `M${x} ${y - r}l${r} ${r}l${-r} ${r}l${-r} ${-r}z`;
 const triangle = (x: number, y: number, r: number): string => `M${x - r} ${y - 0.7 * r}h${2 * r}l${-r} ${1.6 * r}z`;
 
-/** The middle of a room on the drawing. */
-const middle = ({ x, y, cells }: Room): [number, number] => [MAP - x - cells / 2, y + cells / 2];
+/** The first corner of a room on the drawing, and how wide and deep it is. */
+const corner = ({ x, y, cells }: Room): [x: number, y: number, side: number] => [(MAP - x - cells) * SQUARES, y * SQUARES, cells * SQUARES];
 
-/** The rooms of a floor with their doors, one shape. */
-function shape(floor: Floor): string {
-  const rect = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}z`;
-  return floor
-    .map((room) => {
-      const [x, y] = middle(room);
-      const r = room.cells / 2;
-      // Of two rooms with a door between them the one draws it that has it to its south or its west.
-      const doors = [SOUTH, WEST]
-        .filter((side) => behind(floor, room, side) >= 0)
-        .map((side) => (side === SOUTH ? rect(x - 1, y + r - 0.4, 2, 0.8) : rect(x + r - 0.4, y - 1, 0.8, 2)));
-      return rect(x - r + 0.4, y - r + 0.4, 2 * r - 0.8, 2 * r - 0.8) + doors.join("");
+/** The ground of rooms, as the game's own map has it. */
+const ground = (rooms: Room[]): string =>
+  rooms
+    .flatMap((room) => {
+      const [x, y] = corner(room);
+      return room.shape[0].map(([left, top, ...runs]) => `M${x + left} ${y + top}${runs.map((n, i) => (i % 2 ? "v" : "h") + n).join("")}z`);
     })
     .join("");
-}
 
-/** The way from door to door. */
-function line(floor: Floor): string {
-  const rooms = way(floor);
-  const points = rooms.flatMap((at, i) => {
-    const [x, y] = middle(floor[at]);
-    const next = rooms[i + 1];
-    if (next === undefined) return [[x, y]];
-    const side = [NORTH, SOUTH, WEST, EAST].find((s) => behind(floor, floor[at], s) === next)!;
-    const r = floor[at].cells / 2;
-    const door = side === NORTH ? [x, y - r] : side === SOUTH ? [x, y + r] : side === WEST ? [x + r, y] : [x - r, y];
-    return [[x, y], door];
-  });
-  return points.length ? `M${points.map((p) => p.join(" ")).join("L")}` : "";
-}
+/** The doors, two squares each way. Of two rooms the one tells it that has it to its south or its west. */
+const doors = (floor: Floor): string =>
+  floor
+    .flatMap((room) => {
+      const [x, y, side] = corner(room);
+      const at = (way: number): [number, number] => (way === SOUTH ? [x + side / 2, y + side] : [x + side, y + side / 2]);
+      return [SOUTH, WEST].filter((way) => behind(floor, room, way) >= 0).map((way) => square(...at(way), 1));
+    })
+    .join("");
 
-/** What is in the rooms, each in the middle of its own and side by side. */
+/** What is in the rooms, each where it stands. */
 function marks(floor: Floor): { solid: string; ring: string } {
   let [solid, ring] = ["", ""];
   for (const room of floor) {
-    const all: ("start" | "stairs" | "statue" | "box" | "portal")[] = [
-      ...(room.exits & UP ? ["start" as const] : []),
-      ...(room.exits & DOWN ? ["stairs" as const] : []),
-      ...(room.statue ? ["statue" as const] : []),
-      ...Array.from({ length: room.boxes }, () => "box" as const),
-      ...Array.from({ length: room.portals }, () => "portal" as const),
-    ];
-    const wide = Math.ceil(Math.sqrt(all.length));
-    const high = Math.ceil(all.length / wide);
-    const step = Math.min(3.4, (room.cells - 0.4) / wide);
-    const [x, y] = middle(room);
-    all.forEach((mark, i) => {
-      const [col, row] = [i % wide, Math.floor(i / wide)];
-      const of = Math.min(wide, all.length - row * wide);
-      const at: [number, number] = [x + (col - (of - 1) / 2) * step, y + (row - (high - 1) / 2) * step];
-      if (mark === "start") solid += circle(...at, 1);
-      if (mark === "stairs") solid += triangle(...at, 1.7);
-      if (mark === "statue") solid += diamond(...at, 2.1);
-      if (mark === "box") solid += square(...at, 0.75);
-      if (mark === "portal") ring += circle(...at, 0.95);
-    });
+    const [x, y, side] = corner(room);
+    const at = ([left, top]: Spot): Spot => [x + left, y + top];
+    const [, stairs] = room.shape;
+    const steps = at(stairs ? [stairs[0] / 10, stairs[1] / 10] : [side / 2, side / 2]);
+    for (const spot of room.boxes) solid += square(...at(spot), 1.5);
+    for (const spot of room.portals) ring += circle(...at(spot), 1.9);
+    if (room.statue) solid += diamond(...at(room.statue), 3.6);
+    if (room.exits & UP) solid += circle(...steps, 2.1);
+    if (room.exits & DOWN) solid += triangle(...steps, 3);
   }
   return { solid, ring };
 }
 
+/** Room for a mark at the edge. */
+const EDGE = 3;
 const box = (floor: Floor): [x: number, y: number, wide: number, high: number] => {
-  const x = Math.min(...floor.map((r) => MAP - r.x - r.cells));
-  const y = Math.min(...floor.map((r) => r.y));
-  return [x, y, Math.max(...floor.map((r) => MAP - r.x)) - x, Math.max(...floor.map((r) => r.y + r.cells)) - y];
+  const all = floor.map(corner);
+  const [x, y] = [Math.min(...all.map((r) => r[0])), Math.min(...all.map((r) => r[1]))];
+  const [right, foot] = [Math.max(...all.map((r) => r[0] + r[2])), Math.max(...all.map((r) => r[1] + r[2]))];
+  return [x - EDGE, y - EDGE, right - x + 2 * EDGE, foot - y + 2 * EDGE];
 };
 
-/** The portals of a field, in rows of four. */
+/** The portals of a field, in rows of four, and how far apart. */
 const ROW = 4;
+const STEP = 8;
 
 /** The field and the floors of an area side by side, each drawn from above as the game's own map has it. */
 @component("gott-plan")
@@ -149,14 +131,17 @@ export class GottPlan extends LoomElement {
   draw({ floor, portals }: Sight) {
     if (!floor) {
       if (!portals) return null;
-      const rings = Array.from({ length: portals }, (_, i) => circle((i % ROW) * 4 + 1.5, Math.floor(i / ROW) * 4 + 1.5, 1.1)).join("");
-      return this.sheet([0, 0, ROW * 4, Math.ceil(portals / ROW) * 4], <path class="ring" d={rings} />);
+      const rings = Array.from({ length: portals }, (_, i) => circle((i % ROW) * STEP + 3, Math.floor(i / ROW) * STEP + 3, 2)).join("");
+      return this.sheet([0, 0, ROW * STEP, Math.ceil(portals / ROW) * STEP], <path class="ring" d={rings} />);
     }
     const { solid, ring } = marks(floor);
+    const path = way(floor);
+    const on = (yes: boolean) => ground(floor.filter((_, i) => path.includes(i) === yes));
     return this.sheet(
       box(floor),
-      <path class="room" d={shape(floor)} />,
-      <path class="way" d={line(floor)} />,
+      <path class="room" d={on(false)} />,
+      <path class="room way" d={on(true)} />,
+      <path class="door" d={doors(floor)} />,
       <path class="ring" d={ring} />,
       <path class="solid" d={solid} />,
     );
@@ -173,10 +158,14 @@ export class GottPlan extends LoomElement {
   update() {
     const drawn = this.sights.flatMap(({ floor }) => (floor ? [box(floor)] : []));
     const high = Math.max(...drawn.map((b) => b[3]), 1);
-    const wide = drawn.reduce((n, b) => n + b[2], 0) + 16;
+    const wide = drawn.reduce((n, b) => n + b[2], 0) + ROW * STEP;
     const count = this.sights.length;
+    // A lake has a spring where the last floor has its statue; some of the story's areas have neither.
+    const has = (sights: Sight[]) => sights.some(({ floor }) => floor?.some((room) => room.statue));
+    const [spring, statue] = [has(this.sights.slice(0, 1)), has(this.sights.slice(1))];
+    const stands = spring && statue ? "Spring, or statue" : spring ? "Spring" : statue ? "Statue" : null;
     // So many floors that they stand in more than one row are drawn smaller.
-    const size = `--high: ${high}; --wide: ${wide}; --count: ${count}; --tall: ${count > 7 ? 6 : 9.5}rem`;
+    const size = `--high: ${high}; --wide: ${wide}; --count: ${count}; --tall: ${count > 7 ? 6 : count > 4 ? 9.5 : 12}rem`;
     requestAnimationFrame(() => this.reach());
     const key = (says: string, shape: Node) => (
       <span>
@@ -203,7 +192,7 @@ export class GottPlan extends LoomElement {
           <p class="key">
             {key("Way in", <path class="solid" d={circle(0, 0, 0.55)} />)}
             {key("Stairs down", <path class="solid" d={triangle(0, 0, 0.95)} />)}
-            {key(this.sights[0]?.floor ? "Spring, or statue" : "Statue", <path class="solid" d={diamond(0, 0, 1)} />)}
+            {stands ? key(stands, <path class="solid" d={diamond(0, 0, 1)} />) : null}
             {key("Box, or food", <path class="solid" d={square(0, 0, 0.55)} />)}
             {key("Portal", <path class="ring" d={circle(0, 0, 0.7)} />)}
           </p>

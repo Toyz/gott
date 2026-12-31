@@ -1,12 +1,10 @@
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { SHOWN, bare, facts, has, placeOf, sum } from "../../src/ui/effects";
 import { SOURCES, sourcesOf } from "../../src/ui/sources";
 import {
-  type Address, type Area, Atlas, DOWN, type Floor, type Found, type Query, type Source, type Tables, Volume, way,
+  type Address, type Area, Atlas, DOWN, EAST, type Floor, type Found, NORTH, type Query, SOUTH, type Shape, type Source, type Spot, UP, type Volume, WEST, way,
 } from "../../src/solver";
-
-const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"));
+import { load, read } from "../tables";
 
 /** `check/VOLUME.json`: what piney apples' own area maker, held against the game's code, makes of an address. */
 type Row = [
@@ -25,16 +23,18 @@ type Row = [
   lake: number,
 ];
 
-const load = (v: string) => new Volume(read<Tables>(`data/${v}.json`));
-
 /** Many numbers in one, as the engine's side has made it of the same: FNV-1a over their bytes. */
 function digest(all: Iterable<number>): number {
   let h = 0x811c9dc5;
   for (const n of all) for (let i = 0; i < 4; i++) h = Math.imul(h ^ ((n >> (8 * i)) & 255), 0x01000193) >>> 0;
   return h;
 }
-const flat = (floors: Floor[]) =>
-  floors.flatMap((floor) => [...floor.flatMap((r) => [r.x, r.y, r.cells, r.exits, r.boxes, r.portals, Number(r.statue)]), -1]);
+/** Floors as the engine's side has them: each room with the number of its shape, and where its things are in tenths of a square. */
+function flat({ dungeons: { shapes } }: Volume, floors: Floor[]): number[] {
+  const at = (spots: Spot[]) => [2 * spots.length, ...spots.flat().map((n) => Math.round(10 * n))];
+  const room = (r: Floor[number]) => [r.x, r.y, r.cells, r.exits, shapes.indexOf(r.shape), ...at(r.boxes), ...at(r.portals), ...at(r.statue ? [r.statue] : [])];
+  return floors.flatMap((floor) => [...floor.flatMap(room), -1]);
+}
 const places = (area: Area) => Array.from({ length: area.floors + 1 }, (_, floor) => floor);
 
 /** What a search has to say of an area, worked out for it alone and the long way round. */
@@ -115,9 +115,55 @@ export function hold(name: string): void {
       const at = `${area.server} ${area.words}`;
       const lake = volume.lake(area);
       // The story's are drawn by hand, and in the tables.
-      expect(digest(area.story ? [] : flat(volume.dungeon(area))), at).toBe(rows[n][11]);
-      expect(digest(lake ? flat([lake]) : []), at).toBe(rows[n][12]);
+      expect(digest(area.story ? [] : flat(volume, volume.dungeon(area))), at).toBe(rows[n][11]);
+      expect(digest(lake ? flat(volume, [lake]) : []), at).toBe(rows[n][12]);
     }
+  });
+
+  it("has ground under all that stands in a room, and up to every door", () => {
+    // The rooms of the story's great fights are on no map of the game's, and are told as plain squares.
+    const under = ([loops]: Shape, x: number, y: number) => {
+      const crossed = ([left, top, ...runs]: number[]) => {
+        let [at, down, over] = [left, top, 0];
+        runs.forEach((n, i) => {
+          if (i % 2 === 0) at += n;
+          else {
+            if (at > x && Math.min(down, down + n) < y && y < Math.max(down, down + n)) over++;
+            down += n;
+          }
+        });
+        // The last side goes back to the first corner.
+        return over + Number(at > x && Math.min(down, top) < y && y < Math.max(down, top));
+      };
+      return loops.reduce((n, loop) => n + crossed(loop), 0) % 2 === 1;
+    };
+    const plain = ([loops]: Shape) => loops.length === 1 && loops[0].length === 5;
+    let doors = 0;
+    for (const area of areas) {
+      const lake = volume.lake(area) ?? [];
+      for (const floor of [...volume.dungeon(area), lake]) {
+        for (const room of floor) {
+          const at = `${area.server} ${area.words} room ${floor.indexOf(room)}`;
+          const side = room.cells * 2.5;
+          const near = ([x, y]: Spot, far = 1.4) => [-far, -0.6, 0.1, 0.6, far].some((i) => [-far, -0.6, 0.1, 0.6, far].some((j) => under(room.shape, x + i, y + j)));
+          for (const spot of [...room.boxes, ...room.portals]) expect(near(spot), `${at} ${spot}`).toBe(true);
+          // The spring of a lake is in the water, before the ground.
+          if (room.statue) expect(near(room.statue, floor === lake ? 2.4 : 1.4), `${at} ${room.statue}`).toBe(true);
+          const inside: [number, Spot][] = [
+            [NORTH, [side / 2, 1.5]], [SOUTH, [side / 2, side - 1.5]], [WEST, [side - 1.5, side / 2]], [EAST, [1.5, side / 2]],
+          ];
+          for (const [way, spot] of inside) {
+            if (!(room.exits & way)) continue;
+            expect(near(spot), `${at} way ${way}`).toBe(true);
+            doors++;
+          }
+          // A lake is come to by the gate, and a great fight has no stairs.
+          const stairs = (room.exits & (floor === lake ? DOWN : UP | DOWN)) > 0 && !plain(room.shape);
+          expect(room.shape.length === 2, `${at} stairs`).toBe(stairs);
+        }
+      }
+    }
+    expect(doors).toBeGreaterThan(10_000);
   });
 
   it("finds a way through every floor", () => {
@@ -264,9 +310,10 @@ export function hold(name: string): void {
   it("tells of the foes there are, where the gate's level is not theirs", () => {
     let other = 0;
     for (const area of areas) {
-      const [, level] = /(?:portals, f|\. F)oes up to level (\d+)\.$/.exec(facts(volume, area).field) ?? [];
+      const [, least, level] = /(?:portals, f|\. F)oes of levels? (?:(\d+) to )?(\d+)\.$/.exec(facts(volume, area).field) ?? [];
       if (level === undefined) continue;
-      expect(Number(level), `${area.server} ${area.words}`).toBe(Math.max(...volume.foes(area, 0).map((id) => volume.tables.foes[id].level)));
+      const levels = volume.foes(area, 0).map((id) => volume.tables.foes[id].level);
+      expect([Number(least ?? level), Number(level)], `${area.server} ${area.words}`).toEqual([Math.min(...levels), Math.max(...levels)]);
       if (Number(level) !== area.foeLevel) other++;
       // Infection's lakes alone have stronger ones than it says.
       expect(Number(level) === area.foeLevel || (name === "infection" && area.fieldType === 4)).toBe(true);

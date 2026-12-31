@@ -95,13 +95,14 @@ export const board = css`
     .term i, .term b { font-size: 1.45rem; line-height: 1.4; }
     .foot.last { display: contents; font-size: 1rem; }
     .foot.last .term { grid-row: 6; grid-column: 1 / -1; margin-top: 0.3rem; border-top: 2px solid; padding-top: 0.3rem; }
+    .foot.last .term > small { grid-area: 2 / 3 / auto / -1; }
     .foot.last section { grid-row: 8; grid-column: 1 / -1; }
     .board.bare { grid-template-rows: auto 13.5rem; }
     .board.bare > gott-reel[look="treasure"] { display: none; }
     .board > .none { grid-row: 6; grid-column: 1 / -1; margin-top: 0.3rem; border-top: 2px solid; padding-top: 0.7rem; font-size: 1.45rem; }
     .board > .none::before { content: none; }
     .below { grid-row: 9; grid-column: 1 / -1; padding-top: 1.1rem; }
-    .facts { grid-template-columns: 4.6rem minmax(0, 1fr); }
+    .facts { grid-template-columns: 5rem minmax(0, 1fr); }
   }
 `;
 

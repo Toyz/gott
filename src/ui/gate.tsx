@@ -303,7 +303,7 @@ export class GottGate extends LoomElement {
               {row("Gate", about.locks)}
               {row("Field", about.field)}
               {row("Dungeon", about.dungeon)}
-              {area.statue === "none" ? null : row("Statue", `${statue(area)}.`)}
+              {area.statue === "none" ? null : row("Statue", `${statue(volume, area)}.`)}
               {row("Weapons", about.weapons)}
               {row("Food", about.food)}
               {row("Spring", about.spring)}
@@ -324,16 +324,15 @@ export class GottGate extends LoomElement {
   /** What the sum comes to. */
   total(volume: Volume, area: Area, floor: number) {
     const { shown } = this;
-    const element = volume.tables.elements[area.element];
+    const list = `the list for ${volume.tables.elements[area.element]} areas`;
     if (shown === "foes") {
       const at = volume.foePlace(area, floor);
-      const three = new Set(volume.foes(area, floor)).size;
-      const of = area.story ? "the story's list" : `the foes of ${element}`;
-      return term("=", at, three === 1 ? "The one that comes" : `The ${three === 3 ? "three" : "two"} that come, from here on`, of);
+      const last = Math.min(at + 2, volume.foeList(area).length - 1);
+      return term("=", at, at === last ? `Only ${at} comes` : `${at} to ${last} come`, area.story ? "the story's list" : list);
     }
     const place = volume.place(area, floor);
     if (this.set(volume, area) !== null) return term("=", place, "only for what comes with it", "the story has set the rest");
-    return term("=", place, draws(place), `the list of ${element}`);
+    return term("=", place, draws(place), list);
   }
 
   /** The words are known for a place of the story, and that is on another server. */
@@ -397,14 +396,15 @@ export class GottGate extends LoomElement {
         return [
           ...[...new Set(volume.foes(area, floor))].map((id) => {
             const { name, hp, protect, elements, drains } = foes[id];
+            const given = [...new Set(drains)].map((code) => [code, DRAINS.reduce((n, of, i) => (drains[i] === code ? n + of : n), 0)]);
             return (
               <p>
-                {name}: {hp.toLocaleString("en")} HP{protect ? `, Protect ${protect.toLocaleString("en")}` : ""}, {against(volume, elements)}. A Data
-                Drain gives {link(drains[0], ",")} {link(drains[1])} or {link(drains[2], ".")}
+                {name}: {hp.toLocaleString("en")} HP{protect ? `, Protect ${protect.toLocaleString("en")}` : ""}, {against(volume, elements)}. Data Drain
+                gives {given.map(([code, of], i) => [link(code), ` ${of}%${i < given.length - 1 ? ", " : "."}`])}
               </p>
             );
           }),
-          <p>Of 100 Drains {DRAINS[0]} give the first, {DRAINS[1]} the second and {DRAINS[2]} the third. The infection makes the last two likelier.</p>,
+          <p>Those are the chances with no infection. The more of it Kite has, the likelier the second and the third item.</p>,
         ];
     }
   }

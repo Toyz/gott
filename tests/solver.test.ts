@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { draws } from "../src/ui/effects";
-import { type Address, Atlas, type Found, type Tables, Volume, type Word } from "../src/solver";
-
-const load = (v: string) => new Volume(JSON.parse(readFileSync(new URL(`../data/${v}.json`, import.meta.url), "utf8")) as Tables);
+import { type Address, Atlas, type Found, type Word } from "../src/solver";
+import { load } from "./tables";
 
 it("says of the five draws what they are", () => {
   for (let place = 0; place < 140; place++) {

@@ -475,7 +475,7 @@ export class GottFind extends LoomElement {
     // A few names were put right from one game to the next.
     const name = ({ items, foes }: typeof tables) => (wanted < 0 ? foes[-1 - wanted] : items[wanted])?.name;
     const theirs = name(tables) === name(this.volume!.tables) ? "" : `, where it is called ${name(tables)}`;
-    if (from === "statue") return `${statue(area)}${theirs}, ${chance === "always" ? "which always has it" : `${chance} to have it`}.`;
+    if (from === "statue") return `${statue(volume, area)}${theirs}, ${chance === "always" ? "which always has it" : `${chance} to have it`}.`;
     if (from === "food") return `${where}${told.floor ? " and all others, in 1 of 5 box places" : area.fieldType === 4 ? ", in 3 of 10 box places" : ""}${theirs}.`;
     if (from === "breakables") return `${where}${theirs}, ${chance === "always" ? "in each" : chance} of those that hold something.`;
     if (from !== "foes") return `${where}${theirs}, ${chance === "always" ? "every one has it" : `${chance} to have it`}.`;
@@ -487,7 +487,7 @@ export class GottFind extends LoomElement {
       const of = DRAINS.reduce((n, share, i) => (drains[i] === wanted ? n + share : n), 0);
       if (of) shares.set(of, [...(shares.get(of) ?? []), `${name} (level ${level})`]);
     }
-    const drained = [...shares].sort(([a], [b]) => b - a).map(([of, names]) => `${of} of 100 Data Drains of ${and(names, "or")}`);
+    const drained = [...shares].sort(([a], [b]) => b - a).map(([of, names]) => `${of}% of the Data Drains of ${and(names, "or")}`);
     return `${where}${theirs}, ${drained.join(", and ")}.`;
   }
 

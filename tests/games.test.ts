@@ -1,12 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Address, Atlas, type Found, type Source, type Tables, Volume, firstOf, inAnyGame } from "../src/solver";
+import { type Address, Atlas, type Found, type Source, type Volume, firstOf, inAnyGame } from "../src/solver";
 import { when } from "../src/ui/effects";
 import { VOLUMES } from "../src/volumes";
+import { load } from "./tables";
 
-const games = VOLUMES.map(
-  ({ id }) => new Volume(JSON.parse(readFileSync(new URL(`../data/${id}.json`, import.meta.url), "utf8")) as Tables),
-);
+const games = VOLUMES.map(({ id }) => load(id));
 const atlases = games.map((v) => new Atlas(v));
 const last = games[3];
 const servers = last.tables.servers.map((s) => s.id);

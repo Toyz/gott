@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Address, type Tables, Volume, type Word, answers, hear, plain, wordsWith } from "../src/solver";
+import { type Address, type Word, answers, hear, plain, wordsWith } from "../src/solver";
 import { SHOWN, against, facts, fieldPortals, statue, sum, told, when } from "../src/ui/effects";
+import { load } from "./tables";
 
-const load = (v: string) => new Volume(JSON.parse(readFileSync(new URL(`../data/${v}.json`, import.meta.url), "utf8")) as Tables);
 const quarantine = load("quarantine");
 const address = (...three: string[]) =>
   three.map((text, i) => quarantine.tables.words.find((w) => w.slot === "ABC"[i] && w.text === text)!.id) as Address;
@@ -123,7 +122,7 @@ describe("what an area is like", () => {
     for (const a of slot("A")) {
       for (const c of slot("C")) {
         const area = quarantine.area(1, [a.id, slot("B")[a.id % 100].id, c.id])!;
-        const all = [...Object.values(facts(quarantine, area)), statue(area), when([quarantine], 1, area.words)];
+        const all = [...Object.values(facts(quarantine, area)), statue(quarantine, area), when([quarantine], 1, area.words)];
         for (const shown of SHOWN) all.push(...sum(quarantine, area, shown, area.floors).flatMap((t) => [t.why, t.from, `${t.number}`]));
         expect(all.join()).not.toMatch(/undefined|NaN/);
       }
@@ -156,8 +155,8 @@ describe("what an area is like", () => {
       const area = quarantine.area(0, [words[0].id, words.find((w) => w.slot === "B")!.id, c.id])!;
       const { spring } = facts(quarantine, area);
       expect(spring !== null, `${area.words}`).toBe([4, ...springs].includes(area.fieldType) && !area.story?.ownMap);
-      if (spring && area.weather >= 4) expect(spring).toContain("Armour comes back two steps better");
-      if (spring && area.weather === 0) expect(spring).toContain("A weapon comes back two steps better");
+      if (spring && area.weather >= 4) expect(spring).toContain("Throw in armour and answer Neither: it comes back two ranks higher. A weapon comes back one rank lower.");
+      if (spring && area.weather === 0) expect(spring).toContain("Throw in a weapon and answer Neither: it comes back two ranks higher. Armour comes back one rank lower.");
     }
   });
 
@@ -177,6 +176,12 @@ describe("what an area is like", () => {
 
   it("puts the statue on the last floor", () => {
     const area = quarantine.area(4, address("Graceful", "Haunted", "Aqua Field"))!;
-    expect(statue(area)).toBe(`On floor ${area.floors}`);
+    expect(statue(quarantine, area)).toBe(`The Gott statue of Wood, on floor ${area.floors}`);
+  });
+
+  it("says from which level to which the foes are", () => {
+    const { field, dungeon } = facts(quarantine, quarantine.area(0, address("Bursting", "Passed Over", "Aqua Field"))!);
+    expect(dungeon).toBe("2 floors, 10 rooms in all, foes of levels 1 to 3.");
+    expect(field).toContain("No portals but the story's.");
   });
 });

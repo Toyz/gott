@@ -1,10 +1,11 @@
 import { LocalAdapter, Reactive } from "@toyz/loom/store";
-import { Atlas, type Tables, Volume, type Word } from "./solver";
+import { Atlas, type Dungeons, type Tables, Volume, type Word } from "./solver";
 import { NEWEST, VOLUMES } from "./volumes";
 
 export * from "./volumes";
 
-const files = import.meta.glob<Tables>("../data/*.json", { import: "default" });
+const files = import.meta.glob<Tables>(["../data/*.json", "!../data/dungeons.json"], { import: "default" });
+const dungeons = import("../data/dungeons.json").then((file) => file.default as unknown as Dungeons);
 const volumes = new Map<string, Promise<Volume>>();
 const atlases = new Map<Volume, Atlas>();
 
@@ -13,7 +14,7 @@ export function loadVolume(id: string): Promise<Volume> {
   const known = VOLUMES.some((v) => v.id === id) ? id : NEWEST;
   let volume = volumes.get(known);
   if (!volume) {
-    volume = files[`../data/${known}.json`]().then((tables) => new Volume(tables));
+    volume = Promise.all([files[`../data/${known}.json`](), dungeons]).then(([tables, from]) => new Volume(tables, from));
     volumes.set(known, volume);
   }
   return volume;
