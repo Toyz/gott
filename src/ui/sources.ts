@@ -6,13 +6,6 @@ export const SOURCES: Source[] = ["statue", "trapped", "boxes", "breakables", "f
 /** What is looked for, in one number: an item by its code, a foe as less than 0. */
 export const foeLine = (id: number): number => -1 - id;
 
-/** The same as the address bar has it. */
-export const spelt = (line: number): string => (line < 0 ? `f${-1 - line}` : String(line));
-export function heard(text: string): number | null {
-  const [, foe, number] = /^(f?)(\d+)$/.exec(text) ?? [];
-  return number === undefined ? null : foe ? foeLine(Number(number)) : Number(number);
-}
-
 const known = new WeakMap<Atlas, Map<number, Map<Source, Set<number>>>>();
 
 /** What there is on each of a volume's servers, by where it is from: items, and the foes themselves with what is drained from them. */

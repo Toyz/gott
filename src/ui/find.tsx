@@ -1,14 +1,14 @@
 import { LoomElement, app, component, css, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
 import { Finds, type Found, type Server, type Source, type Volume, type Word, answers, inAnyGame, plain, wordsWith } from "../solver";
-import { NEWEST, VOLUMES, atlasOf, called, cross, crossed, loadGames, without } from "../state";
+import { NEWEST, VOLUMES, atlasOf, called, cross, crossed, loadGames, namesOf, without } from "../state";
 import { flood } from "../tokens";
 import { SAYS, and, facts, floors, spot, statue, when } from "./effects";
 import "./field";
 import { ANY, ANY_GAME } from "./header";
 import { type GottReel, type Line, type Rows, lines } from "./reel";
 import { base, board, choices, kindOf, links, to } from "./shared";
-import { DRAINS, SOURCES, heard, kind, sourcesOf, spelt } from "./sources";
+import { DRAINS, SOURCES, kind, sourcesOf } from "./sources";
 
 const look = css`
   /* First what is looked for, then where it is; over each list what narrows it. */
@@ -95,6 +95,8 @@ export class GottFind extends LoomElement {
   /** The game that is chosen; for any the last, which has all that the others have. */
   @reactive accessor volume: Volume | null = null;
   #games: Volume[] = [];
+  /** The first of all that is listed, which it is until another is chosen. */
+  #first = 0;
   /** Whether the keywords are out to be crossed out. */
   @reactive accessor crossing = false;
   /** What is typed to find a keyword, and to find an item. */
@@ -120,7 +122,9 @@ export class GottFind extends LoomElement {
   @watch("v")
   async load() {
     this.#games = await loadGames();
-    this.volume = this.#games[this.game] ?? this.#games.at(-1)!;
+    const volume = this.#games[this.game] ?? this.#games.at(-1)!;
+    this.#first = this.all(volume)[0];
+    this.volume = volume;
     this.search();
   }
 
@@ -143,17 +147,17 @@ export class GottFind extends LoomElement {
     const volume = this.volume;
     if (!volume) return;
     const { game } = this;
-    const wanted = this.wanted;
+    const { wanted } = this;
     const query = {
       from: this.source(volume),
       servers: this.servers(volume),
-      items: new Set(wanted === null || wanted < 0 ? [] : [wanted]),
-      foes: new Set(wanted === null || wanted >= 0 ? [] : [-1 - wanted]),
+      items: new Set(wanted < 0 ? [] : [wanted]),
+      foes: new Set(wanted < 0 ? [-1 - wanted] : []),
       without: without(volume, this.whose),
       maxFloor: Number(this.floors) < FLOORS ? Number(this.floors) : Infinity,
       maxFoeLevel: Number(this.foes) < FOES ? Number(this.foes) : Infinity,
     };
-    if (wanted === null || !query.servers.length) this.#all = NONE;
+    if (!query.servers.length) this.#all = NONE;
     else if (game < 0) this.#all = inAnyGame(this.#games.map(atlasOf), query);
     else this.#all = atlasOf(volume).find({ ...query, game });
     this.narrow();
@@ -195,12 +199,16 @@ export class GottFind extends LoomElement {
   having(volume: Volume, from = this.source(volume)): Server[] {
     const all = sourcesOf(atlasOf(volume));
     const { wanted } = this;
-    return wanted === null ? [] : volume.tables.servers.filter((s) => all.get(s.id)!.get(from)!.has(wanted));
+    return volume.tables.servers.filter((s) => all.get(s.id)!.get(from)!.has(wanted));
   }
 
   /** What is looked for: an item by its code, a foe as less than 0. */
-  get wanted(): number | null {
-    return heard(this.i);
+  get wanted(): number {
+    return namesOf(this.#games).heard(this.i) ?? this.#first;
+  }
+
+  choose(line: number) {
+    this.i = namesOf(this.#games).spelt(line);
   }
 
   /** What it can be from. */
@@ -218,7 +226,7 @@ export class GottFind extends LoomElement {
   }
 
   /** What the volume's servers give, by kind, the strongest last, and after it their foes. */
-  given(volume: Volume): Line[] {
+  all(volume: Volume): number[] {
     const { items, foes } = volume.tables;
     const lines = new Set([...sourcesOf(atlasOf(volume)).values()].flatMap((sources) => [...sources.values()].flatMap((all) => [...all])));
     const codes = [...lines].filter((line) => line >= 0 && items[line]);
@@ -226,11 +234,17 @@ export class GottFind extends LoomElement {
     // The upper half of a code is the kind.
     codes.sort((a, b) => (a >> 16) - (b >> 16) || a - b);
     met.sort((a, b) => a.foe.level - b.foe.level || a.foe.name.localeCompare(b.foe.name));
-    const row = (id: number, ...text: string[]): Line => ({ id, lit: spelt(id) === this.i, text });
-    return [
-      ...codes.map((code) => row(code, items[code].name, items[code].weight === null ? this.kindOf(volume, code) : kindOf(items[code]))),
-      ...met.map(({ line, foe }) => row(line, foe.name, `level ${foe.level}`)),
-    ];
+    return [...codes, ...met.map(({ line }) => line)];
+  }
+
+  given(volume: Volume): Line[] {
+    const { items, foes } = volume.tables;
+    const { wanted } = this;
+    const says = (line: number): string[] => {
+      if (line < 0) return [foes[-1 - line].name, `level ${foes[-1 - line].level}`];
+      return [items[line].name, items[line].weight === null ? this.kindOf(volume, line) : kindOf(items[line])];
+    };
+    return this.all(volume).map((id) => ({ id, lit: id === wanted, text: says(id) }));
   }
 
   kindOf(volume: Volume, line: number): string {
@@ -256,7 +270,7 @@ export class GottFind extends LoomElement {
     this.sought = sought;
     this.kind = kind;
     const listed = this.listed(volume);
-    if (listed.length && (sought || kind) && !listed.some((l) => l.lit)) this.i = spelt(listed[0].id);
+    if (listed.length && (sought || kind) && !listed.some((l) => l.lit)) this.choose(listed[0].id);
   }
 
   areas(volume: Volume): Rows {
@@ -289,7 +303,7 @@ export class GottFind extends LoomElement {
     const given = this.given(volume);
     const listed = this.listed(volume);
     const { wanted } = this;
-    const name = wanted === null ? null : (wanted < 0 ? tables.foes[-1 - wanted] : tables.items[wanted])?.name;
+    const name = (wanted < 0 ? tables.foes[-1 - wanted] : tables.items[wanted])?.name;
     const v = this.game < 0 || this.v === NEWEST ? "" : this.v;
     const { told } = this;
     if (told) flood(this.#games[told.game].area(told.server, told.words)!.element);
@@ -324,8 +338,8 @@ export class GottFind extends LoomElement {
                 rows={lines(listed)}
                 high={Boolean(this.sought || this.kind)}
                 index={Math.max(listed.findIndex((l) => l.lit), 0)}
-                rest={(line: number) => (this.i || line !== given[0].id ? (this.i = spelt(line)) : null)}
-                choose={(line: number) => (this.i = spelt(line))}
+                rest={(line: number) => (this.i || line !== given[0].id ? this.choose(line) : null)}
+                choose={(line: number) => this.choose(line)}
               ></gott-reel>
             ) : (
               <p class="nothing">{this.game < 0 ? "None of the four games has that in an area." : `${called(this.v)} has nothing of the kind in its areas.`}</p>
@@ -468,7 +482,7 @@ export class GottFind extends LoomElement {
   there(volume: Volume, told: Found, from: Source): string {
     const { tables } = volume;
     const area = volume.area(told.server, told.words)!;
-    const wanted = this.wanted!;
+    const { wanted } = this;
     const chance = odds(told.chance, from);
     const place = spot(area, told.floor);
     const where = place[0].toUpperCase() + place.slice(1);
@@ -515,7 +529,6 @@ export class GottFind extends LoomElement {
   }
 
   nothing(volume: Volume) {
-    if (this.wanted === null) return "Choose an item or a foe to see which keywords lead to it.";
     const having = this.having(volume);
     if (!having.length) {
       return (

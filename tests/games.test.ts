@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type Address, Atlas, type Found, type Source, type Volume, firstOf, inAnyGame } from "../src/solver";
-import { when } from "../src/ui/effects";
+import { again, when } from "../src/ui/effects";
+import { Names } from "../src/ui/names";
+import { foeLine } from "../src/ui/sources";
 import { VOLUMES } from "../src/volumes";
 import { load } from "./tables";
 
@@ -19,6 +21,32 @@ describe("the four games", () => {
       const lost = v.tables.words.filter((w) => w.held !== null && games[g + 1]?.words.get(w.id)?.held === null);
       expect(lost).toEqual([]);
     }
+  });
+
+  it("have a name in the address for every item and every foe, and know the numbers from before", () => {
+    const names = new Names(games.map((v) => v.tables));
+    const seen = new Map<string, number>();
+    for (const { tables } of games) {
+      const lines = [...Object.keys(tables.items).map(Number), ...Object.keys(tables.foes).map((id) => foeLine(Number(id)))];
+      for (const line of lines) {
+        const name = names.spelt(line);
+        expect(name).toMatch(/^[\p{L}\p{N}]+(-[\p{L}\p{N}]+)*$/u);
+        expect(name, String(line)).not.toMatch(/^f?\d+$/);
+        expect(names.heard(name), name).toBe(line);
+        expect(seen.get(name) ?? line, name).toBe(line);
+        seen.set(name, line);
+        expect(names.heard(line < 0 ? `f${-1 - line}` : String(line))).toBe(line);
+      }
+    }
+    expect([names.spelt(code("Artisan's Soul")), names.heard("Artisan's Soul")]).toEqual(["artisans-soul", 655379]);
+    expect(names.heard("no such thing")).toBeNull();
+  });
+
+  it("say so where a list has a thing more than once among the five", () => {
+    const [a, b, c, d, e] = ["Health Drink", "Holy Sap", "Restorative", "Antidote", "Mage's Soul"].map(code);
+    expect(again(last, [a, b, c, d, e])).toBeNull();
+    expect(again(last, [a, b, c, d, a])).toBe("The game's own list repeats itself: 2 of these 5 are Health Drink.");
+    expect(again(last, [a, b, a, b, c])).toBe("The game's own list repeats itself: 2 of these 5 are Health Drink and 2 are Holy Sap.");
   });
 
   it.each<[string, Source]>([

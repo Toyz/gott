@@ -266,6 +266,14 @@ export function draws(place: number): string {
   return `One of ${place} to ${place + 4}, each as likely`;
 }
 
+/** What comes more often than the rest, as the list has it in more than one of the five places; null where it has not. */
+export function again(volume: Volume, drawn: number[]): string | null {
+  const times = [...new Set(drawn)].map((code) => ({ code, n: drawn.filter((c) => c === code).length })).filter(({ n }) => n > 1);
+  if (!times.length) return null;
+  const says = times.map(({ code, n }, i) => `${n}${i ? "" : ` of these ${drawn.length}`} are ${volume.tables.items[code]?.name ?? "nothing"}`);
+  return `The game's own list repeats itself: ${and(says)}.`;
+}
+
 /** What a foe is weak against, and what strong; nothing for one that is the same to all. */
 export function against(volume: Volume, elements: number[]): string {
   const [least, most] = [Math.min(...elements), Math.max(...elements)];

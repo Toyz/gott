@@ -1,5 +1,6 @@
 import { LocalAdapter, Reactive } from "@toyz/loom/store";
 import { Atlas, type Dungeons, type Tables, Volume, type Word } from "./solver";
+import { Names } from "./ui/names";
 import { NEWEST, VOLUMES } from "./volumes";
 
 export * from "./volumes";
@@ -22,6 +23,11 @@ export function loadVolume(id: string): Promise<Volume> {
 
 /** All four games, in their order. */
 export const loadGames = (): Promise<Volume[]> => Promise.all(VOLUMES.map((v) => loadVolume(v.id)));
+
+let names: Names | null = null;
+
+/** The names of all there is in the four games. */
+export const namesOf = (games: Volume[]): Names => (names ??= new Names(games.map((v) => v.tables)));
 
 /** All of a volume's addresses, worked out the first time they are asked for. */
 export function atlasOf(volume: Volume): Atlas {

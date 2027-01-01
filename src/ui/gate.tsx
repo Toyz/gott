@@ -1,16 +1,16 @@
 import { LoomElement, app, component, mount, prop, reactive, styles, watch } from "@toyz/loom";
 import { LoomRouter, route } from "@toyz/loom/router";
 import { type Address, type Area, type Floor, type Heard, LAKE, LAST_PLACE, type Volume, type Word, hear, plain, wordsWith } from "../solver";
-import { NEWEST, VOLUMES, called, loadGames } from "../state";
+import { NEWEST, VOLUMES, called, loadGames, namesOf } from "../state";
 import { flood } from "../tokens";
-import { SAYS, SHOWN, type Shown, against, bare, draws, facts, fieldPortals, listAt, placeOf, statue, sum, told, when } from "./effects";
+import { SAYS, SHOWN, type Shown, again, against, bare, draws, facts, fieldPortals, listAt, placeOf, statue, sum, told, when } from "./effects";
 import "./field";
 import "./header";
 import "./plan";
 import type { Sight } from "./plan";
 import { type GottReel, type Rows, lines } from "./reel";
 import { base, board, choices, kindOf, links, to } from "./shared";
-import { DRAINS, foeLine, spelt } from "./sources";
+import { DRAINS, foeLine } from "./sources";
 
 /** What the page opens on: the area the .hack players asked about. */
 const WORDS = ["Graceful", "Haunted", "Aqua Field"];
@@ -238,8 +238,8 @@ export class GottGate extends LoomElement {
     const dungeon = volume.dungeon(area);
     const about = facts(volume, area, dungeon);
     const home = area.story ? null : volume.home(area.words);
-    const open = (code: string) => void app.get(LoomRouter).go(to("/find", { v, i: code, from: shown === "statue" ? "" : shown }));
-    const find = (code: number) => open(shown === "foes" ? spelt(foeLine(code)) : String(code));
+    const open = (line: number) => void app.get(LoomRouter).go(to("/find", { v, i: namesOf(this.#games).spelt(line), from: shown === "statue" ? "" : shown }));
+    const find = (code: number) => open(shown === "foes" ? foeLine(code) : code);
     const row = (name: string, says: unknown) => (says ? [<dt>{name}</dt>, <dd>{says}</dd>] : null);
     return (
       <>
@@ -248,7 +248,7 @@ export class GottGate extends LoomElement {
           volume={tables.volume}
           server={server}
           servers={tables.servers}
-          other={to("/find", { v, i: none ? "" : shown === "foes" ? spelt(foeLine(rows.line(index).id)) : rows.line(index).id, from: shown === "statue" ? "" : shown })}
+          other={to("/find", { v })}
           called="Start from an item or a foe"
           pickVolume={(id: string) => (this.v = id)}
           pickServer={(id: number) => (this.s = String(id))}
@@ -289,7 +289,7 @@ export class GottGate extends LoomElement {
             {(none ? [none.term] : sum(volume, area, shown, floor)).map(({ sign, number, why, from }) => term(sign, number, why, from))}
           </div>
           <div class="foot last" loom-key="last">
-            {none ? null : [this.total(volume, area, floor), <section>{this.more(volume, area, floor, open)}</section>]}
+            {none ? null : [this.total(volume, area, floor), <section>{[this.repeats(volume, area, floor), this.more(volume, area, floor, open)]}</section>]}
           </div>
           <gott-plan
             loom-key="plan"
@@ -356,12 +356,20 @@ export class GottGate extends LoomElement {
     ];
   }
 
+  /** That something is more than once among the five; past the end of the list the sum says so. */
+  repeats(volume: Volume, area: Area, floor: number) {
+    const { shown } = this;
+    if (shown === "foes" || this.set(volume, area) !== null || volume.place(area, floor) + 4 > LAST_PLACE) return null;
+    const says = again(volume, volume.draws(area, shown, floor));
+    return says ? <p>{says}</p> : null;
+  }
+
   /** What there is to say of what is listed. */
-  more(volume: Volume, area: Area, floor: number, open: (code: string) => void) {
+  more(volume: Volume, area: Area, floor: number, open: (line: number) => void) {
     const { items, foes } = volume.tables;
     const link = (code: number, after = "") => (
       <span class="kept">
-        <button class="link" onClick={() => open(String(code))}>
+        <button class="link" onClick={() => open(code)}>
           {items[code]?.name}
         </button>
         {after}
